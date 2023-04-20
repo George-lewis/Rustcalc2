@@ -1,0 +1,5 @@
+// sin is the only builtin function for now
+// it changes its behaviour based upon the input's units
+
+// This should be approximately zero
+sin(3.141592 rad) + sin(180)
