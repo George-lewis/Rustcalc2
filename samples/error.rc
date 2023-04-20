@@ -1,0 +1,3 @@
+// this doesn't make sense, so it should error
+// better error messages coming soon
+sin(10m)
