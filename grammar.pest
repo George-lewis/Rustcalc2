@@ -1,0 +1,107 @@
+WHITESPACE = _{ " " }
+
+NONZERO = _{ '1' .. '9' | 'a' .. 'z' | 'A' .. 'Z' }
+DIGIT   = _{ NONZERO | "0" }
+
+ident = @{ (ASCII_ALPHA | "_") ~ (ASCII_ALPHANUMERIC | "_")* }
+
+number_base    = @{ integer ~ "'" }
+integer        = @{ "0" | (NONZERO ~ "_"? ~ (((DIGIT+ ~ "_")* ~ DIGIT+) | DIGIT*)) }
+signed_integer = ${ minus? ~ integer }
+real           = @{ integer? ~ "." ~ (DIGIT ~ "_"?)* ~ DIGIT }
+scientific     = @{ "\"" ~ integer }
+minus          =  { "-" }
+number_body    =  { real | integer }
+
+// these are specialized for base 10, whether explicit or implicit
+// all of this is to allow for units to appear right after numbers
+// e.g. you can write "5km" instead of "5 km"
+// this doesn't work in the general case because "k" and "m" could be
+// digits in higher bases
+integer_no_base     = @{ "0" | (ASCII_NONZERO_DIGIT ~ "_"? ~ (((ASCII_DIGIT+ ~ "_")* ~ ASCII_DIGIT+) | ASCII_DIGIT*)) }
+real_no_base        = @{ integer_no_base? ~ "." ~ (ASCII_DIGIT ~ "_"?)* ~ ASCII_DIGIT }
+number_body_no_base =  { real_no_base | integer_no_base }
+number_no_base      = _{ "10'"? ~ number_body_no_base ~ scientific? ~ (WHITE_SPACE? ~ unit_and_prefix ~ ("'" ~ unit_and_prefix)*)? }
+
+number_general = _{ number_base ~ number_body ~ scientific? ~ (WHITE_SPACE ~ unit_and_prefix ~ ("'" ~ unit_and_prefix)*)? }
+
+number = ${ minus? ~ (number_general | number_no_base) }
+
+operator = _{ add | sub | mul | div | pow }
+add      = { "+" | "add" | "plus" }
+sub      = { "-" | "sub" | "minus" }
+mul      = { "*" | "mul" | "times" }
+div      = { "/" | "divide" | "div" }
+pow      = { "^" | "pow" }
+
+arglist   = { expr ~ ("," ~ expr)* }
+paramlist = { ident ~ ("," ~ ident)* }
+
+funccall = { ident ~ "(" ~ arglist ~ ")" }
+
+operand = { funccall | ident | number | ("(" ~ expr ~ ")") }
+binary  = { operand ~ (operator ~ operand)+ }
+
+expr = { binary | operand }
+
+prefix = { deca | hecto | kilo | mega | giga | tera | peta | exa | deci | centi | milli | micro | nano | pico | femto }
+
+deca  = { "deca" | "da" }
+hecto = { "hecto" | "h" }
+kilo  = { "kilo" | "k" }
+mega  = { "mega" | "M" }
+giga  = { "giga" | "G" }
+tera  = { "tera" | "T" }
+peta  = { "peta" | "P" }
+exa   = { "exa" | "E" }
+
+deci  = { "deci" | "d" }
+centi = { "centi" | "c" }
+milli = { "milli" | "m" }
+micro = { "micro" }
+nano  = { "nano" | "n" }
+pico  = { "pico" | "p" }
+femto = { "femto" | "f" }
+
+unit_and_prefix = { (unit | (prefix ~ unit)) ~ ("^" ~ signed_integer)? }
+unit            = { second | meter | gram | ampere | kelvin | mol | candela | radian | hertz | newton | pascal | joule | watt | volt | celsius | minute | hour | day | degree | litre }
+second          = { "seconds" | "s" }
+meter           = { "meters" | "m" }
+gram            = { "grams" | "g" }
+ampere          = { "amperes" | "amps" | "A" }
+kelvin          = { "kelvin" | "K" }
+mol             = { "mols" }
+candela         = { "candelas" | "cd" }
+
+radian = { "radians" | "rad" }
+hertz  = { "hertz" | "Hz" }
+newton = { "newton" | "N" }
+pascal = { "pascals" | "Pa" }
+joule  = { "joules" | "J" }
+watt   = { "watts" | "W" }
+volt   = { "volts" | "V" }
+
+celsius = { "celsius" | "C" }
+
+minute = { "minutes" }
+hour   = { "hours" | "h" }
+day    = { "days" | "d" }
+
+degree = { "degrees" | "deg" }
+
+litre = { "liter" | "litre" | "L" }
+
+// varname = ${ ident }
+// funcname = ${ ident }
+// paramname = ${ ident }
+
+assign = { ident ~ "=" ~ expr }
+
+scope = { EMPTY_LINES ~ stmt ~ (EMPTY_LINES ~ stmt)* ~ EMPTY_LINES }
+fndef = { "fn" ~ ident ~ "(" ~ paramlist ~ ")" ~ "{" ~ scope ~ "}" }
+
+stmt = { assign | expr }
+
+EMPTY_LINES = _{ (NEWLINE ~ ""?)* }
+
+program = { SOI ~ EMPTY_LINES ~ (fndef | stmt) ~ (EMPTY_LINES ~ (fndef | stmt))* ~ EMPTY_LINES ~ EOI }
