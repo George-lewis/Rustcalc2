@@ -6,13 +6,18 @@ use pest::Parser;
 
 mod eval;
 mod parser;
-mod utils;
 mod sample;
+mod utils;
 
 fn main() {
-    let input = std::fs::read_to_string("samples/test.rc").unwrap();
+    let filename = std::env::args().nth(1).unwrap();
 
+    println!("reading {filename}");
+
+    let input = std::fs::read_to_string(filename).unwrap();
     let program = parser::parse(&input);
+
+    dbg!(&program);
 
     let e = eval::eval(&program);
 

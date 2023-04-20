@@ -1,0 +1,8 @@
+// hookes law, F = kx
+fn hookes(k, x) {
+    k times x
+}
+
+force = hookes(3 N'm^-1, 10m)
+
+force // this should be in Newtons

@@ -1,5 +1,1 @@
-fn plus_three_km(x){
-  x + 3km / 2s
-}
-
-plus_three_km(5 km)
+(1 + 2 + 3) * 1km

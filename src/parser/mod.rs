@@ -385,7 +385,7 @@ impl Display for Unit {
 #[derive(Debug)]
 pub enum Derivation {
     Irreducible,
-    Derivation(&'static [(Unit, isize)]),
+    Derivation(&'static [(Unit, i64)]),
 }
 
 impl Unit {
@@ -543,12 +543,15 @@ pub enum Statement {
     Assign(Assign),
 }
 
-// #[derive(Debug)]
-pub struct ParseNode<NodeTy> {
+pub struct SourceRepr {
     pub start: usize,
     pub end: usize,
     pub repr: String,
+}
 
+// #[derive(Debug)]
+pub struct ParseNode<NodeTy> {
+    pub repr: SourceRepr,
     pub inner: NodeTy,
 }
 
@@ -562,9 +565,12 @@ impl<T: Parse> ParseNode<T> {
     fn from_pair(pair: Pair<Rule>) -> Self {
         let span = pair.as_span();
         Self {
-            start: span.start(),
-            end: span.end(),
-            repr: pair.as_str().to_string(),
+            repr: SourceRepr {
+                start: span.start(),
+                end: span.end(),
+                repr: pair.as_str().to_string(),
+            },
+
             inner: T::parse(pair),
         }
     }
@@ -588,54 +594,54 @@ impl Parse for Operator {
 }
 
 // impl Parse for BinOp {
-    // fn parse(pair: Pair<Rule>) -> Self {
-    //     use Rule::*;
+// fn parse(pair: Pair<Rule>) -> Self {
+//     use Rule::*;
 
-    //     let x = PRATT
-    //         .map_primary(|prim| match prim.as_rule() {
-    //             operand => ParseNode::from_pair(pair),
-    //             _ => unreachable!()
-    //         })
-    //         // .map_prefix(|op, rhs| {})
-    //         // .map_postfix()
-    //         .map_infix(|left, op, right| {
-    //             Expr::BinOp(Self {
-    //                 left: Box::new(left),
-    //                 op: ParseNode::from_pair(op),
-    //                 right: Box::new(right)
-    //             })
-    //         })
-    //         .parse(pair.children());
+//     let x = PRATT
+//         .map_primary(|prim| match prim.as_rule() {
+//             operand => ParseNode::from_pair(pair),
+//             _ => unreachable!()
+//         })
+//         // .map_prefix(|op, rhs| {})
+//         // .map_postfix()
+//         .map_infix(|left, op, right| {
+//             Expr::BinOp(Self {
+//                 left: Box::new(left),
+//                 op: ParseNode::from_pair(op),
+//                 right: Box::new(right)
+//             })
+//         })
+//         .parse(pair.children());
 
-        // todo!()
+// todo!()
 
-        // let mut children = pair.children();
+// let mut children = pair.children();
 
-        // dbg!(&children);
+// dbg!(&children);
 
-        // let left = ParseNode::from_pair(children.next().unwrap());
-        // let op = ParseNode::from_pair(children.next().unwrap());
-        // let right = ParseNode::from_pair(children.next().unwrap());
+// let left = ParseNode::from_pair(children.next().unwrap());
+// let op = ParseNode::from_pair(children.next().unwrap());
+// let right = ParseNode::from_pair(children.next().unwrap());
 
-        // let mut binop = Self {
-        //     left: Box::new(left),
-        //     right: Box::new(right),
-        //     op,
-        // };
+// let mut binop = Self {
+//     left: Box::new(left),
+//     right: Box::new(right),
+//     op,
+// };
 
-        // while children.next().is_some() {
-        //     let op = ParseNode::from_pair(children.next().unwrap());
-        //     let right = ParseNode::from_pair(children.next().unwrap());
+// while children.next().is_some() {
+//     let op = ParseNode::from_pair(children.next().unwrap());
+//     let right = ParseNode::from_pair(children.next().unwrap());
 
-        //     binop = Self {
-        //         left: Box::new(Expr::BinOp(binop)),
-        //         right: Box::new(right),
-        //         op,
-        //     }
-        // }
-        
-        // binop
-    // }
+//     binop = Self {
+//         left: Box::new(Expr::BinOp(binop)),
+//         right: Box::new(right),
+//         op,
+//     }
+// }
+
+// binop
+// }
 // }
 
 impl Parse for NumberBase {
@@ -749,9 +755,12 @@ impl Parse for Number {
             let span = pair.as_span();
 
             ParseNode {
-                start: span.start(),
-                end: span.end(),
-                repr: pair.as_str().to_string(),
+                repr: SourceRepr {
+                    start: span.start(),
+                    end: span.end(),
+                    repr: pair.as_str().to_string(),
+                },
+
                 inner: NumberBody::parse(pair, base_),
             }
         };
@@ -808,30 +817,30 @@ impl Parse for Expr {
 
         match pair.as_rule() {
             Rule::binary => {
-                    let x = PRATT
-                .map_primary(|prim| match prim.as_rule() {
-                    Rule::operand => ParseNode::from_pair(prim),
-                    rule => panic!("{rule:?}")
-                })
-                // .map_prefix(|op, rhs| {})
-                // .map_postfix()
-                .map_infix(|left, op, right| {
-                    ParseNode {
-                        start: left.start,
-                        end: right.end,
-                        repr: "".to_string(),
+                let x = PRATT
+                    .map_primary(|prim| match prim.as_rule() {
+                        Rule::operand => ParseNode::from_pair(prim),
+                        rule => panic!("{rule:?}"),
+                    })
+                    // .map_prefix(|op, rhs| {})
+                    // .map_postfix()
+                    .map_infix(|left, op, right| ParseNode {
+                        repr: SourceRepr {
+                            start: left.repr.start,
+                            end: right.repr.end,
+                            repr: "".to_string(),
+                        },
+
                         inner: Expr::BinOp(BinOp {
                             left: Box::new(left),
                             op: ParseNode::from_pair(op),
-                            right: Box::new(right)
+                            right: Box::new(right),
                         }),
-                    }
-                    
-                })
-                .parse(pair.children());
+                    })
+                    .parse(pair.children());
 
-            x.inner
-            },
+                x.inner
+            }
             Rule::operand => {
                 let pair = pair.child().unwrap();
 

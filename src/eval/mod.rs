@@ -1,10 +1,11 @@
 use std::{
     collections::HashMap,
-    fmt::Display,
-    ops::{Add, AddAssign, Deref, Div, Mul, Sub},
+    fmt::{Display, Debug},
+    ops::{Add, AddAssign, Deref, Div, Mul, Sub, DerefMut},
 };
 
 use itertools::Itertools;
+use lazy_static::lazy_static;
 use rust_decimal::{
     prelude::{FromPrimitive, One, Signed, Zero},
     Decimal, MathematicalOps,
@@ -24,15 +25,29 @@ use super::parser::{
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Units(HashMap<Unit, i64>);
 
+impl Deref for Units {
+    type Target = HashMap<Unit, i64>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Units {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
 impl Units {
     fn merge(&mut self, other: Units, negative: bool) {
         for (unit, mag) in other.0 {
             let mag = if negative { -mag } else { mag };
 
-            let val = self.0.entry(unit).and_modify(|m| *m += mag).or_insert(mag);
+            let val = self.entry(unit).and_modify(|m| *m += mag).or_insert(mag);
 
             if *val == 0 {
-                self.0.remove(&unit);
+                self.remove(&unit);
             }
         }
     }
@@ -121,9 +136,89 @@ impl ScopeID {
     }
 }
 
+type FuncType = fn(&[Value]) -> Option<Value>;
+
+// #[derive(Debug)]
+pub struct BuiltinFunction {
+    pub name: &'static str,
+    pub arity: usize,
+    pub implementation: FuncType
+}
+
+impl Debug for BuiltinFunction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BuiltinFunction").field("name", &self.name).field("arity", &self.arity).field("implementation", &"[opaque]").finish()
+    }
+}
+
+impl BuiltinFunction {
+    pub fn call(&self, args: &[Value]) -> Option<Value> {
+        if args.len() != self.arity {
+            return None
+        }
+
+        let fun = self.implementation;
+
+        fun(args)
+    }
+}
+
+static SIN: BuiltinFunction = BuiltinFunction {
+    name: "sin",
+    arity: 1,
+    implementation: |values| {
+        let val = values.first().unwrap();
+
+        if val.units.len() > 1 {
+            return None;
+        }
+
+        let value = if val.units.0.contains_key(&Unit::Radian) {
+            val.value
+        } else if val.units.contains_key(&Unit::Degree) || val.units.is_empty() {
+            val.value * Decimal::PI / Decimal::from_u8(180).unwrap()
+        } else {
+            return None;
+        };
+
+        Some(Value { value: value.sin(), units: Units::default() })
+    },
+};
+
+#[derive(Debug, Clone, Copy)]
+pub enum Callable<'s> {
+    User(&'s FuncDecl),
+    Builtin(&'static BuiltinFunction)
+}
+
+impl<'s> Callable<'s> {
+    pub fn call(&self, args: &[Value], ctx: &mut Context) -> Option<Value> {
+        match self {
+            Callable::User(fun) => {
+                let params = fun
+                    .params
+                    .params
+                    .iter()
+                    .map(|param| param.name.clone())
+                    .collect_vec();
+        
+                for (name, value) in params.iter().zip(args) {
+                  dbg!("setting param", name, &value);
+                    ctx.set_var(name, value.clone());
+                }
+        
+                // let fun = ctx.fns.get(&self.ident.name).unwrap();
+        
+                fun.scope.eval(ctx)
+            },
+            Callable::Builtin(builtin) => builtin.call(args),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Context<'s> {
-    fns: HashMap<String, &'s FuncDecl>,
+    fns: HashMap<String, Callable<'s>>,
     globals: HashMap<String, Value>,
     vars: HashMap<ScopeID, HashMap<String, Value>>,
 
@@ -144,6 +239,10 @@ impl<'s> Context<'s> {
         if let Some(id) = self.scopes.pop() {
             self.vars.remove(&id);
         }
+    }
+
+    fn fun(&self, query: &str) -> Option<Callable<'s>> {
+        self.fns.get(query).copied()
     }
 
     fn var(&self, query: &str) -> Option<Value> {
@@ -196,7 +295,7 @@ impl Eval for BinOp {
         match self.op.inner.op {
             OperatorKind::Add => (left + right).expect("units didn't match"),
             OperatorKind::Mul => left * right,
-            OperatorKind::Sub => (left - right).unwrap(),
+            OperatorKind::Sub => (left - right).expect("units didn't match"),
             OperatorKind::Div => left / right,
             OperatorKind::Pow => left.pow(right.value),
         }
@@ -216,23 +315,9 @@ impl Eval for FuncCall {
 
         ctx.enter_scope();
 
-        let fun = ctx.fns.get(&self.ident.name).unwrap();
+        let fun = ctx.fun(&self.ident.name).unwrap();
 
-        let params = fun
-            .params
-            .params
-            .iter()
-            .map(|param| param.name.clone())
-            .collect_vec();
-
-        for (name, value) in params.iter().zip(args) {
-          dbg!("setting param", name, &value);
-            ctx.set_var(name, value);
-        }
-
-        let fun = ctx.fns.get(&self.ident.name).unwrap();
-
-        let result = fun.scope.eval(ctx);
+        let result = fun.call(&args, ctx);
 
         ctx.leave_scope();
 
@@ -252,7 +337,18 @@ impl Eval for Number {
                 value *= Decimal::from_u8(10).unwrap().powi(prefix.magnitude());
             }
 
-            units.0.insert(unit.unit(), unit.exp());
+            // match unit.unit().derivation() {
+                // crate::parser::Derivation::Irreducible => {
+                    units.entry(unit.unit()).and_modify(|a| *a += unit.exp()).or_insert(unit.exp());
+                // },
+            //     crate::parser::Derivation::Derivation(d) => {
+            //         for &(u, x) in d {
+            //             units.entry(u).and_modify(|a| *a += x).or_insert(x);
+            //         }
+            //     },
+            // }
+
+            
         }
 
         Value { value, units }
@@ -263,7 +359,6 @@ impl Eval for Expr {
     type Result = Value;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
-      dbg!(&ctx.vars, &ctx.scopes);
         match self {
             Expr::VarRef(ident) => ctx.var(&ident.name).unwrap(),
             Expr::BinOp(binop) => binop.eval(ctx),
@@ -370,14 +465,20 @@ impl Display for Value {
     }
 }
 
+pub enum Error {
+    IncompatibleTypes(Units, Units)
+}
+
 pub fn eval(prog: &Program) -> Option<Value> {
     let mut ctx = Context::default();
 
     for item in &prog.children {
         if let Item::FuncDecl(fun) = &item.inner {
-            ctx.fns.insert(fun.ident.name.clone(), fun);
+            ctx.fns.insert(fun.ident.name.clone(), Callable::User(fun));
         }
     }
+
+    ctx.fns.insert("sin".to_string(), Callable::Builtin(&SIN));
 
     let mut val = None;
 

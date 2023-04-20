@@ -1,3 +1,4 @@
+COMMENT = _{ ("/*" ~ (!"*/" ~ ANY)* ~ "*/") | ("//" ~ (!NEWLINE ~ANY)* ~ (NEWLINE | EOI)) }
 WHITESPACE = _{ " " }
 
 NONZERO = _{ '1' .. '9' | 'a' .. 'z' | 'A' .. 'Z' }
@@ -6,7 +7,7 @@ DIGIT   = _{ NONZERO | "0" }
 ident = @{ (ASCII_ALPHA | "_") ~ (ASCII_ALPHANUMERIC | "_")* }
 
 number_base    = @{ integer ~ "'" }
-integer        = @{ "0" | (NONZERO ~ "_"? ~ (((DIGIT+ ~ "_")* ~ DIGIT+) | DIGIT*)) }
+integer        = @{ ((DIGIT+ ~ "_")* ~ DIGIT+) | DIGIT* }
 signed_integer = ${ minus? ~ integer }
 real           = @{ integer? ~ "." ~ (DIGIT ~ "_"?)* ~ DIGIT }
 scientific     = @{ "\"" ~ integer }
