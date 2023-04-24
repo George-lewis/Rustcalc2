@@ -1,0 +1,5 @@
+fn per_hour(x) {
+    x / 1h
+}
+
+per_hour(22km)

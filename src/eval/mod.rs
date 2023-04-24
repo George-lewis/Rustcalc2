@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
-    fmt::{Display, Debug},
-    ops::{Add, AddAssign, Deref, Div, Mul, Sub, DerefMut},
+    fmt::{Debug, Display},
+    ops::{Add, AddAssign, Deref, DerefMut, Div, Mul, Sub},
 };
 
 use itertools::Itertools;
@@ -106,7 +106,7 @@ impl Add for Value {
                 units: self.units,
             })
         } else {
-          dbg!(&self.units, &rhs.units);
+            dbg!(&self.units, &rhs.units);
             None
         }
     }
@@ -142,19 +142,23 @@ type FuncType = fn(&[Value]) -> Option<Value>;
 pub struct BuiltinFunction {
     pub name: &'static str,
     pub arity: usize,
-    pub implementation: FuncType
+    pub implementation: FuncType,
 }
 
 impl Debug for BuiltinFunction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("BuiltinFunction").field("name", &self.name).field("arity", &self.arity).field("implementation", &"[opaque]").finish()
+        f.debug_struct("BuiltinFunction")
+            .field("name", &self.name)
+            .field("arity", &self.arity)
+            .field("implementation", &"[opaque]")
+            .finish()
     }
 }
 
 impl BuiltinFunction {
     pub fn call(&self, args: &[Value]) -> Option<Value> {
         if args.len() != self.arity {
-            return None
+            return None;
         }
 
         let fun = self.implementation;
@@ -173,7 +177,7 @@ static SIN: BuiltinFunction = BuiltinFunction {
             return None;
         }
 
-        let value = if val.units.0.contains_key(&Unit::Radian) {
+        let value = if val.units.contains_key(&Unit::Radian) {
             val.value
         } else if val.units.contains_key(&Unit::Degree) || val.units.is_empty() {
             val.value * Decimal::PI / Decimal::from_u8(180).unwrap()
@@ -181,14 +185,35 @@ static SIN: BuiltinFunction = BuiltinFunction {
             return None;
         };
 
-        Some(Value { value: value.sin(), units: Units::default() })
+        Some(Value {
+            value: value.sin(),
+            units: Units::default(),
+        })
+    },
+};
+
+static GCD: BuiltinFunction = BuiltinFunction {
+    name: "gcd",
+    arity: 2,
+    implementation: |values| {
+        let mut a = values[0].value;
+        let mut b = values[1].value;
+
+        while !b.is_zero() {
+            (a, b) = (b, a % b);
+        }
+
+        Some(Value {
+            value: a,
+            units: Units::default(),
+        })
     },
 };
 
 #[derive(Debug, Clone, Copy)]
 pub enum Callable<'s> {
     User(&'s FuncDecl),
-    Builtin(&'static BuiltinFunction)
+    Builtin(&'static BuiltinFunction),
 }
 
 impl<'s> Callable<'s> {
@@ -201,16 +226,16 @@ impl<'s> Callable<'s> {
                     .iter()
                     .map(|param| param.name.clone())
                     .collect_vec();
-        
+
                 for (name, value) in params.iter().zip(args) {
-                  dbg!("setting param", name, &value);
+                    dbg!("setting param", name, &value);
                     ctx.set_var(name, value.clone());
                 }
-        
+
                 // let fun = ctx.fns.get(&self.ident.name).unwrap();
-        
+
                 fun.scope.eval(ctx)
-            },
+            }
             Callable::Builtin(builtin) => builtin.call(args),
         }
     }
@@ -334,21 +359,22 @@ impl Eval for Number {
         let mut units = Units::default();
         for unit in &self.units {
             if let Some(prefix) = &unit.prefix {
-                value *= Decimal::from_u8(10).unwrap().powi(prefix.magnitude());
+                value *= Decimal::from_u8(10).unwrap().powi(prefix.magnitude() as i64);
             }
 
             // match unit.unit().derivation() {
-                // crate::parser::Derivation::Irreducible => {
-                    units.entry(unit.unit()).and_modify(|a| *a += unit.exp()).or_insert(unit.exp());
-                // },
+            // crate::parser::Derivation::Irreducible => {
+            units
+                .entry(unit.unit())
+                .and_modify(|a| *a += unit.exp())
+                .or_insert(unit.exp());
+            // },
             //     crate::parser::Derivation::Derivation(d) => {
             //         for &(u, x) in d {
             //             units.entry(u).and_modify(|a| *a += x).or_insert(x);
             //         }
             //     },
             // }
-
-            
         }
 
         Value { value, units }
@@ -424,25 +450,25 @@ impl Display for Value {
 
                     let (pre, diff) = u.0.smaller().unwrap();
 
-                    value *= Decimal::from_u8(10).unwrap().powi(diff);
+                    value *= Decimal::from_u8(10).unwrap().powi(diff as i64);
                     u.0 = pre;
 
                     continue;
                 }
 
                 if value > Decimal::from_u32(1000).unwrap() {
-                  let u = units
-                      .iter_mut()
-                      .find_or_first(|x| x.0.larger().is_some() && x.2 > 0)
-                      .unwrap();
+                    let u = units
+                        .iter_mut()
+                        .find_or_first(|x| x.0.larger().is_some() && x.2 > 0)
+                        .unwrap();
 
-                  let (pre, diff) = u.0.larger().unwrap();
+                    let (pre, diff) = u.0.larger().unwrap();
 
-                  value *= Decimal::from_u8(10).unwrap().powi(diff);
-                  u.0 = pre;
+                    value *= Decimal::from_u8(10).unwrap().powi(diff as i64);
+                    u.0 = pre;
 
-                  continue;
-              }
+                    continue;
+                }
 
                 break;
             }
@@ -466,7 +492,7 @@ impl Display for Value {
 }
 
 pub enum Error {
-    IncompatibleTypes(Units, Units)
+    IncompatibleTypes(Units, Units),
 }
 
 pub fn eval(prog: &Program) -> Option<Value> {
@@ -479,6 +505,7 @@ pub fn eval(prog: &Program) -> Option<Value> {
     }
 
     ctx.fns.insert("sin".to_string(), Callable::Builtin(&SIN));
+    ctx.fns.insert("gcd".to_string(), Callable::Builtin(&GCD));
 
     let mut val = None;
 

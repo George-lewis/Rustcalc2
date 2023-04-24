@@ -1,0 +1,1017 @@
+use std::{
+    error::Error,
+    fmt::{Debug, Display},
+    num::NonZeroU32,
+    ops::{Add, Deref, Div, Mul, Sub},
+    str::FromStr,
+};
+
+use itertools::Itertools;
+use rug::{
+    ops::{CompleteRound, Pow},
+    Complete, Complex, Float, Integer, Rational,
+};
+
+use crate::{
+    manual::lexer::{ParseToken, Symbol, TokenInner},
+    parser::{OperatorKind, Prefix, Unit},
+};
+
+use super::{
+    eval::Units,
+    lexer::{Token, Tokens},
+    SourceLocation,
+};
+
+macro_rules! next_matches {
+    ($tokens:ident, $pattern:pat) => {
+        matches!($tokens.peek().unwrap().inner, $pattern)
+    };
+}
+
+macro_rules! next_repr_matches {
+    ($tokens:ident, $repr:expr) => {
+        $tokens.peek().unwrap().repr == $repr
+    };
+}
+
+macro_rules! consume_if_repr_matches {
+    ($tokens:ident, $repr:expr) => {
+        if $tokens.peek().unwrap().repr == $repr {
+            $tokens.next();
+
+            true
+        } else {
+            false
+        }
+    };
+}
+
+macro_rules! peek {
+    ($tokens:ident) => {
+        $tokens.peek().unwrap()
+    };
+}
+
+macro_rules! next {
+    ($tokens:ident) => {
+        $tokens.next().unwrap()
+    };
+}
+
+// pub trait Locatable {
+//     fn location(&self) -> &SourceLocation;
+// }
+
+#[derive(Debug, Clone)]
+pub struct Ident {
+    pub loc: SourceLocation,
+    pub name: String,
+}
+
+#[derive(Debug)]
+pub struct Scope {
+    pub stmts: Vec<Statement>,
+}
+
+#[derive(Debug)]
+pub struct FnDecl {
+    pub ident: Ident,
+    pub params: Vec<Ident>,
+    pub scope: Scope,
+}
+
+impl FnDecl {
+    pub fn name(&self) -> &str {
+        &self.ident.name
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Operator {
+    loc: SourceLocation,
+
+    op: OperatorKind,
+}
+
+#[derive(Debug, Clone)]
+pub struct Binary {
+    pub left: Box<Expr>,
+    pub right: Box<Expr>,
+    pub op: Operator,
+}
+
+impl Binary {
+    pub fn op(&self) -> OperatorKind {
+        self.op.op
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FnCall {
+    pub ident: Ident,
+    pub args: Vec<Expr>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Expr {
+    Var(Ident),
+    Number(Number),
+    Binary(Binary),
+    FnCall(FnCall),
+}
+
+#[derive(Debug)]
+pub enum Statement {
+    Assign(Assign),
+    Expr(Expr),
+}
+
+#[derive(Debug)]
+pub enum Item {
+    FnDecl(FnDecl),
+    Statement(Statement),
+}
+
+#[derive(Debug)]
+pub struct Program {
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug)]
+pub enum ParseError {
+    None,
+}
+
+pub trait Ast: Sized {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError>;
+}
+
+#[derive(Debug)]
+pub struct Assign {
+    pub target: Ident,
+    pub value: Expr,
+}
+
+impl Ast for Operator {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let Some(tok) = tokens.peek() else {
+            return Err(ParseError::None)
+        };
+
+        let Ok(op) = OperatorKind::from_str(tok.repr) else {
+            return Err(ParseError::None)
+        };
+
+        Ok(Self { loc: tok.loc, op })
+    }
+}
+
+impl Ast for FnCall {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let ident = if tokens.expect(TokenInner::Ident) {
+            Ident::parse(tokens)?
+        } else {
+            panic!()
+        };
+
+        tokens.consume_ws();
+        tokens.consume("(");
+        tokens.consume_ws_lf();
+
+        let mut args = Vec::new();
+        if !tokens.consume(")") {
+            loop {
+                let ident = Expr::parse(tokens)?;
+
+                args.push(ident);
+
+                tokens.consume_ws_lf();
+
+                match tokens.next() {
+                    Some(ParseToken { repr: ",", .. }) => (),
+                    Some(ParseToken { repr: ")", .. }) => break,
+                    tok => panic!("expected param name followed by comma or right paren: {tok:?}"),
+                }
+
+                tokens.consume_ws_lf();
+            }
+        }
+
+        let call = Self { ident, args };
+
+        Ok(call)
+    }
+}
+
+// https://chidiwilliams.com/post/on-recursive-descent-and-pratt-parsing/
+// https://matklad.github.io/2020/04/13/simple-but-powerful-pratt-parsing.html
+// https://en.wikipedia.org/wiki/Operator-precedence_parser
+impl Expr {
+    fn parse_operand(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        tokens.consume_ws();
+
+        let val = if tokens.expect(TokenInner::Ident) {
+            tokens.consume_ws();
+
+            if tokens.expect_nth_no_ws(1, "(") {
+                Self::FnCall(FnCall::parse(tokens)?)
+            } else {
+                Self::Var(Ident::parse(tokens)?)
+            }
+        } else if tokens.expect(TokenInner::Number) || tokens.expect("-") {
+            Self::Number(Number::parse(tokens)?)
+        } else {
+            return Err(ParseError::None);
+        };
+
+        Ok(val)
+    }
+
+    fn parse_add_sub(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let mut a = Self::parse_mul_div(tokens)?;
+
+        loop {
+            tokens.consume_ws();
+
+            let Some(peek) = tokens.peek() else {
+                break
+            };
+
+            let op = match peek.repr {
+                "+" | "plus" | "add" => OperatorKind::Add,
+                "-" | "sub" | "minus" => OperatorKind::Sub,
+                _ => break,
+            };
+
+            let op = Operator {
+                loc: next!(tokens).loc,
+                op,
+            };
+
+            tokens.consume_ws();
+
+            let b = Self::parse_mul_div(tokens)?;
+
+            a = Self::Binary(Binary {
+                left: Box::new(a),
+                right: Box::new(b),
+                op,
+            })
+        }
+
+        Ok(a)
+    }
+
+    fn parse_mul_div(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let mut a = Self::parse_operand(tokens)?;
+
+        loop {
+            tokens.consume_ws();
+
+            let Some(peek) = tokens.peek() else {
+                break
+            };
+
+            let op = match peek.repr {
+                "*" | "times" | "multiply" | "mul" => OperatorKind::Mul,
+                "/" | "divide" | "div" | "over" => OperatorKind::Div,
+                _ => break,
+            };
+
+            let op = {
+                let tok = next!(tokens);
+
+                Operator { loc: tok.loc, op }
+            };
+
+            tokens.consume_ws();
+
+            let b = Self::parse_operand(tokens)?;
+
+            a = Self::Binary(Binary {
+                left: Box::new(a),
+                right: Box::new(b),
+                op,
+            })
+        }
+
+        Ok(a)
+    }
+
+    // fn parse_binop(tokens: &mut Tokens, min: u8) -> Result<Expr, ParseError> {
+    //     let a = Self::parse_operand(tokens)?;
+
+    //     let mut bin: Option<Binary> = None;
+
+    //     loop {
+    //         tokens.consume_ws();
+
+    //         let Some(peek) = tokens.peek() else {
+    //             return Ok(a)
+    //         };
+
+    //         let Ok(op) = OperatorKind::from_str(peek.repr) else {
+    //             return Ok(a)
+    //         };
+
+    //         let (lpow, rpow) = op.binding_power();
+
+    //         if lpow < min {
+    //             return Ok(a);
+    //         }
+
+    //         let op = Operator { loc: peek.loc, op };
+
+    //         tokens.next();
+
+    //         tokens.consume_ws();
+
+    //         let b = Self::parse_binop(tokens, rpow)?;
+
+    //         if let Some(bx) = bin {
+    //             bin = Some(Binary {
+    //                 left: Box::new(Expr::Binary(bx)),
+    //                 right: Box::new(b),
+    //                 op,
+    //             })
+    //         } else {
+    //             bin = Some(Binary {
+    //                 left: Box::new(a.clone()),
+    //                 right: Box::new(b),
+    //                 op,
+    //             });
+    //         }
+    //     }
+
+    //     Ok(Expr::Binary(bin.unwrap()))
+    // }
+}
+
+impl Ast for Expr {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        Self::parse_add_sub(tokens)
+    }
+}
+
+impl Ast for Assign {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let target = match next!(tokens).inner {
+            TokenInner::Ident => Ident::parse(tokens)?,
+            _ => panic!(),
+        };
+
+        tokens.consume_ws();
+
+        if !consume_if_repr_matches!(tokens, "=") {
+            panic!("no = ?");
+        }
+
+        tokens.consume_ws();
+
+        let value = Expr::parse(tokens)?;
+
+        Ok(Self { target, value })
+    }
+}
+
+static DIGITS: &[char] = &[
+    '.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+    'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+];
+
+pub fn digits_for_base(base: NonZeroU32) -> &'static [char] {
+    let base = base.get() as usize;
+
+    if base == 1 {
+        // for base-1 it's typical to use '1' as the character
+        &['1', '.']
+    } else {
+        // offset for .
+        &DIGITS[..base + 1]
+    }
+}
+
+pub fn split_number_base(base: NonZeroU32, number: ParseToken) -> (ParseToken, Option<ParseToken>) {
+    let digits = digits_for_base(base);
+
+    let Some(pos) = number.repr.find(|c| !digits.contains(&c)) else {
+        return (number, None);
+    };
+
+    let loc = number.loc;
+    let repr = number.repr;
+
+    let a = ParseToken {
+        loc: SourceLocation {
+            line: loc.line,
+            col: loc.col,
+            start: loc.start,
+            end: loc.start + pos,
+        },
+        repr: &repr[..pos],
+        inner: TokenInner::Number,
+    };
+
+    let b = ParseToken {
+        loc: SourceLocation {
+            line: loc.line,
+            col: loc.col,
+            start: loc.start + pos,
+            end: loc.end,
+        },
+        repr: &repr[pos..],
+        inner: TokenInner::Ident,
+    };
+
+    (a, Some(b))
+}
+
+impl Ast for NumberBase {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let ParseToken {
+            loc: num_loc, repr, ..
+        } = next!(tokens);
+        let ParseToken {
+            loc: apostrophe_loc,
+            ..
+        } = next!(tokens);
+
+        let base = repr.parse().unwrap();
+
+        let base = Self {
+            apostrophe_loc,
+            num_loc,
+            base,
+        };
+
+        Ok(base)
+    }
+}
+
+static BASE_10: NonZeroU32 = unsafe { NonZeroU32::new_unchecked(10) };
+
+impl Ast for Number {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let minus = if tokens.expect("-") {
+            Some(next!(tokens).loc)
+        } else {
+            None
+        };
+
+        let base = if tokens
+            .matches(&[&TokenInner::Number, &"'"])
+            .unwrap_or(false)
+        {
+            Some(NumberBase::parse(tokens)?)
+        } else {
+            None
+        };
+
+        let base_val = base.as_ref().map(|b| b.base).unwrap_or(BASE_10);
+
+        let (body, after) = split_number_base(base_val, next!(tokens));
+
+        dbg!(&body);
+
+        let base_basic = base_val.get();
+        let mut value: NumberValue = if body.repr.contains('.') {
+            Float::parse_radix(body.repr, base_basic as _)
+                .unwrap()
+                .complete(200)
+                .into()
+        } else {
+            Integer::parse_radix(body.repr, base_basic as _)
+                .unwrap()
+                .complete()
+                .into()
+        };
+
+        if minus.is_some() {
+            value = value * Integer::from(-1).into();
+        }
+
+        let (science, mut after) = if tokens.expect("\"") {
+            if after.is_some() {
+                panic!()
+            }
+
+            let quote = next!(tokens);
+
+            let minus = if tokens.expect("-") {
+                Some(next!(tokens))
+            } else {
+                None
+            };
+
+            let (science, after) = if tokens.expect(TokenInner::Number) {
+                split_number_base(NonZeroU32::new(10).unwrap(), next!(tokens))
+            } else {
+                panic!()
+            };
+
+            let magnitude = {
+                let parse: i32 = science.repr.parse().unwrap();
+
+                if minus.is_some() {
+                    -parse
+                } else {
+                    parse
+                }
+            };
+
+            let base = base.as_ref().map_or(10, |b| b.base.get());
+            value = value * NumberValue::magnitude(base, magnitude);
+
+            let science = Scientific {
+                minus_loc: minus.map(|t| t.loc),
+                quote_loc: quote.loc,
+                num_loc: science.loc,
+                magnitude,
+            };
+
+            (Some(science), after)
+        } else {
+            (None, after)
+        };
+
+        tokens.consume_ws();
+
+        let mut units = Units::default();
+        let mut unit_tokens = Vec::new();
+
+        loop {
+            let ParseToken {
+                loc: unit_loc,
+                repr: unit_repr,
+                ..
+            } = if let Some(after) = after.take() {
+                after
+            } else {
+                if !tokens.expect(TokenInner::Ident) {
+                    break;
+                }
+
+                next!(tokens)
+            };
+
+            let (prefix, unit) = if unit_repr == "kg" {
+                (Prefix::None, Unit::Kilogram)
+            } else {
+                let (prefix, rest) = Prefix::starts_with(unit_repr);
+
+                dbg!(prefix, rest);
+
+                if let Ok(unit) = Unit::from_str(rest) {
+                    (prefix, unit)
+                } else {
+                    (Prefix::None, Unit::from_str(unit_repr).unwrap())
+                }
+            };
+
+            let (pow_token, pow) = if tokens.consume("^") {
+                let neg = if tokens.consume("-") { -1 } else { 1 };
+
+                let pow_token = next!(tokens);
+                let pow: i64 = pow_token.repr.parse().unwrap();
+
+                (Some(pow_token), pow * neg)
+            } else {
+                (None, 1)
+            };
+
+            // let mag = prefix.magnitude();
+            // let mult: NumberValue = if mag > 0 {
+            //     Integer::from(10).pow(mag as u32).into()
+            // } else {
+            //     Float::with_val(200, 10).pow(mag).into()
+            // };
+
+            // value = value * mult;
+
+            unit_tokens.push(SourceLocation {
+                line: unit_loc.line,
+                col: unit_loc.col,
+                start: unit_loc.start,
+                end: if let Some(tok) = pow_token {
+                    tok.loc.end
+                } else {
+                    unit_loc.end
+                },
+            });
+
+            units.entry(unit).and_modify(|x| *x += pow).or_insert(pow);
+
+            if !tokens.consume(",") {
+                break;
+            }
+        }
+
+        Ok(Self {
+            minus,
+            base,
+            body: NumberBody { loc: body.loc },
+            science,
+            units: unit_tokens,
+            value: ValueWithUnits { value, units },
+        })
+    }
+}
+
+impl Ast for Statement {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let stmt = {
+            let equals = tokens.peek_nth_no_ws(1).map_or(false, |t| t.match_("="));
+
+            if equals {
+                Self::Assign(Assign::parse(tokens)?)
+            } else {
+                Self::Expr(Expr::parse(tokens)?)
+            }
+        };
+
+        Ok(stmt)
+    }
+}
+
+impl Ast for Ident {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let ParseToken { loc, repr, .. } = next!(tokens);
+
+        let ident = Self {
+            loc,
+            name: repr.to_owned(),
+        };
+
+        Ok(ident)
+    }
+}
+
+impl Ast for Scope {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        let mut stmts = Vec::new();
+        while !tokens.expect("}") {
+            stmts.push(Statement::parse(tokens)?);
+
+            tokens.consume_ws();
+
+            if !tokens.expect(TokenInner::Newline) {
+                break;
+            }
+        }
+
+        Ok(Self { stmts })
+    }
+}
+
+impl Ast for FnDecl {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        // discard "fn" token
+        tokens.consume("fn");
+        tokens.consume_ws();
+
+        let ident = if tokens.expect(TokenInner::Ident) {
+            Ident::parse(tokens)?
+        } else {
+            panic!("expected fn name")
+        };
+
+        tokens.consume_ws();
+
+        if !tokens.consume("(") {
+            panic!("expected left paren");
+        }
+
+        tokens.consume_ws();
+
+        let mut params = Vec::new();
+
+        if !tokens.consume(")") {
+            loop {
+                tokens.consume_ws();
+
+                let ident = if tokens.expect(TokenInner::Ident) {
+                    Ident::parse(tokens)?
+                } else {
+                    panic!("expected param name")
+                };
+
+                params.push(ident);
+
+                tokens.consume_ws();
+
+                match tokens.next() {
+                    Some(ParseToken { repr: ",", .. }) => (),
+                    Some(ParseToken { repr: ")", .. }) => break,
+                    tok => panic!("expected param name followed by comma or right paren: {tok:?}"),
+                }
+            }
+        }
+
+        tokens.consume_ws();
+
+        if !tokens.consume("{") {
+            panic!("expected start of scope, {:?}", peek!(tokens));
+        }
+
+        tokens.consume_ws();
+        let scope = Scope::parse(tokens)?;
+        tokens.consume_ws();
+
+        if !tokens.consume("}") {
+            panic!("expected right brace")
+        }
+
+        Ok(Self {
+            ident,
+            params,
+            scope,
+        })
+    }
+}
+
+impl Ast for Program {
+    fn parse(tokens: &mut Tokens) -> Result<Self, ParseError> {
+        use Symbol::*;
+        use TokenInner::*;
+
+        let mut items = Vec::new();
+
+        while let Some(tok) = tokens.peek() {
+            let item = match tok.inner {
+                Ident if tok.repr == "fn" => Item::FnDecl(FnDecl::parse(tokens)?),
+                Ident | Number | Sym(Minus) => Item::Statement(Statement::parse(tokens)?),
+                Sym(sym) => panic!("unexpected sym: {sym:?}"),
+                Whitespace | Newline | Comment => {
+                    tokens.next();
+                    continue;
+                }
+            };
+
+            items.push(item);
+        }
+
+        let program = Self { items };
+
+        Ok(program)
+    }
+}
+
+pub fn parse(tokens: &mut Tokens) -> Result<Program, ParseError> {
+    Program::parse(tokens)
+}
+
+#[derive(Debug, Clone)]
+pub struct NumberBase {
+    apostrophe_loc: SourceLocation,
+    num_loc: SourceLocation,
+
+    base: NonZeroU32,
+}
+
+#[derive(Debug, Clone)]
+pub struct NumberBody {
+    loc: SourceLocation,
+}
+
+#[derive(Debug, Clone)]
+pub struct Scientific {
+    minus_loc: Option<SourceLocation>,
+    quote_loc: SourceLocation,
+    num_loc: SourceLocation,
+
+    magnitude: i32,
+}
+
+#[derive(Debug, Clone)]
+pub enum NumberValue {
+    Integer(Integer),
+    Rational(Rational),
+    Float(Float),
+    Complex(Complex),
+}
+
+impl NumberValue {
+    pub fn magnitude(base: u32, pow: i32) -> Self {
+        let base: Self = if pow > 0 {
+            Integer::from(base).into()
+        } else {
+            Float::with_val(200, base).into()
+        };
+
+        base.pow(pow)
+    }
+}
+
+impl From<Integer> for NumberValue {
+    fn from(value: Integer) -> Self {
+        Self::Integer(value)
+    }
+}
+
+impl From<Rational> for NumberValue {
+    fn from(value: Rational) -> Self {
+        Self::Rational(value)
+    }
+}
+
+impl From<Float> for NumberValue {
+    fn from(value: Float) -> Self {
+        Self::Float(value)
+    }
+}
+
+impl From<Complex> for NumberValue {
+    fn from(value: Complex) -> Self {
+        Self::Complex(value)
+    }
+}
+
+impl Pow<i32> for NumberValue {
+    type Output = Self;
+
+    fn pow(self, rhs: i32) -> Self::Output {
+        use NumberValue::*;
+
+        match self {
+            Integer(i) => Integer(i.pow(u32::try_from(rhs).unwrap())),
+            Rational(r) => Rational(r.pow(rhs)),
+            Float(f) => Float(f.pow(rhs)),
+            Complex(c) => Complex(c.pow(rhs)),
+        }
+    }
+}
+
+impl Add for NumberValue {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        match (self, rhs) {
+            (NumberValue::Integer(a), NumberValue::Integer(b)) => NumberValue::Integer(a + b),
+            (NumberValue::Integer(a), NumberValue::Rational(b)) => NumberValue::Rational(a + b),
+            (NumberValue::Integer(a), NumberValue::Float(b)) => NumberValue::Float(a + b),
+
+            (NumberValue::Rational(a), NumberValue::Integer(b)) => NumberValue::Rational(a + b),
+            (NumberValue::Rational(a), NumberValue::Rational(b)) => {
+                let x = a + b;
+
+                if x.is_integer() {
+                    NumberValue::Integer(x.into_numer_denom().0)
+                } else {
+                    NumberValue::Rational(x)
+                }
+            }
+            (NumberValue::Rational(a), NumberValue::Float(b)) => NumberValue::Float(a + b),
+
+            (NumberValue::Float(a), NumberValue::Integer(b)) => NumberValue::Float(a + b),
+            (NumberValue::Float(a), NumberValue::Rational(b)) => NumberValue::Float(a + b),
+            (NumberValue::Float(a), NumberValue::Float(b)) => NumberValue::Float(a + b),
+
+            (NumberValue::Complex(_), _) | (_, NumberValue::Complex(_)) => panic!(),
+        }
+    }
+}
+
+impl Sub for NumberValue {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        match (self, rhs) {
+            (NumberValue::Integer(a), NumberValue::Integer(b)) => NumberValue::Integer(a - b),
+            (NumberValue::Integer(a), NumberValue::Rational(b)) => NumberValue::Rational(a - b),
+            (NumberValue::Integer(a), NumberValue::Float(b)) => NumberValue::Float(a - b),
+
+            (NumberValue::Rational(a), NumberValue::Integer(b)) => NumberValue::Rational(a - b),
+            (NumberValue::Rational(a), NumberValue::Rational(b)) => {
+                let x = a - b;
+
+                if x.is_integer() {
+                    NumberValue::Integer(x.into_numer_denom().0)
+                } else {
+                    NumberValue::Rational(x)
+                }
+            }
+            (NumberValue::Rational(a), NumberValue::Float(b)) => NumberValue::Float(a - b),
+
+            (NumberValue::Float(a), NumberValue::Integer(b)) => NumberValue::Float(a - b),
+            (NumberValue::Float(a), NumberValue::Rational(b)) => NumberValue::Float(a - b),
+            (NumberValue::Float(a), NumberValue::Float(b)) => NumberValue::Float(a - b),
+
+            (NumberValue::Complex(_), _) | (_, NumberValue::Complex(_)) => panic!(),
+        }
+    }
+}
+
+impl Mul for NumberValue {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self::Output {
+        use NumberValue::*;
+        match (self, rhs) {
+            (Integer(a), Integer(b)) => Integer(a * b),
+            (Integer(i), Rational(r)) | (Rational(r), Integer(i)) => Rational(i * r),
+            (Integer(i), Float(f)) | (Float(f), Integer(i)) => Float(i * f),
+            (Rational(a), Rational(b)) => Rational(a * b),
+            (Rational(r), Float(f)) | (Float(f), Rational(r)) => Float(r * f),
+            (Float(a), Float(b)) => Float(a * b),
+
+            (Complex(_), _) | (_, Complex(_)) => panic!(),
+        }
+    }
+}
+
+impl Div for NumberValue {
+    type Output = Self;
+
+    fn div(self, rhs: Self) -> Self::Output {
+        use NumberValue::*;
+        match (self, rhs) {
+            (Integer(a), Integer(b)) => {
+                let r = rug::Rational::from((a, b));
+
+                if r.is_integer() {
+                    Integer(r.into_numer_denom().0)
+                } else {
+                    Rational(r)
+                }
+            }
+            (Integer(i), Rational(r)) | (Rational(r), Integer(i)) => Rational(i / r),
+            (Integer(i), Float(f)) | (Float(f), Integer(i)) => Float(i / f),
+            (Rational(a), Rational(b)) => Rational(a / b),
+            (Rational(r), Float(f)) | (Float(f), Rational(r)) => Float(r / f),
+            (Float(a), Float(b)) => Float(a / b),
+
+            (Complex(_), _) | (_, Complex(_)) => panic!(),
+        }
+    }
+}
+
+impl PartialEq for NumberValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Integer(a), Self::Integer(b)) => a == b,
+            (Self::Rational(a), Self::Rational(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a == b,
+            (Self::Complex(a), Self::Complex(b)) => a == b,
+            _ => false,
+        }
+    }
+
+    fn ne(&self, other: &Self) -> bool {
+        !self.eq(other)
+    }
+}
+
+impl PartialOrd for NumberValue {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        use NumberValue::*;
+
+        match (self, other) {
+            (Integer(a), Integer(b)) => a.partial_cmp(b),
+            (Integer(a), Rational(b)) => a.partial_cmp(b),
+            (Integer(a), Float(b)) => a.partial_cmp(b),
+            // (Integer(a), Complex(b)) => a.partial_cmp(b),
+            (Rational(a), Integer(b)) => a.partial_cmp(b),
+            (Rational(a), Rational(b)) => a.partial_cmp(b),
+            (Rational(a), Float(b)) => a.partial_cmp(b),
+            // (Rational(a), Complex(b)) => a.partial_cmp(b),
+            (Float(a), Integer(b)) => a.partial_cmp(b),
+            (Float(a), Rational(b)) => a.partial_cmp(b),
+            (Float(a), Float(b)) => a.partial_cmp(b),
+            // (Float(a), Complex(b)) => a.partial_cmp(b),
+            // (Complex(a), Integer(b)) => a.partial_cmp(b),
+            // (Complex(a), Rational(b)) => a.partial_cmp(b),
+            // (Complex(a), Float(b)) => a.partial_cmp(b),
+            // (Complex(a), Complex(b)) => a.partial_cmp(b),
+            _ => panic!()
+        }
+    }
+}
+
+impl Display for NumberValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NumberValue::Integer(i) => <Integer as Display>::fmt(i, f),
+            NumberValue::Rational(r) => <Rational as Display>::fmt(r, f),
+            NumberValue::Float(f_) => <Float as Display>::fmt(f_, f),
+            NumberValue::Complex(c) => <Complex as Display>::fmt(c, f),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ValueWithUnits {
+    pub value: NumberValue,
+    pub units: Units,
+}
+
+#[derive(Debug, Clone)]
+pub struct Number {
+    minus: Option<SourceLocation>,
+    base: Option<NumberBase>,
+    body: NumberBody,
+    science: Option<Scientific>,
+    units: Vec<SourceLocation>,
+
+    pub value: ValueWithUnits,
+}

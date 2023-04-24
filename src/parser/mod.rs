@@ -95,13 +95,41 @@ impl Parse for UnitSignedInteger {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum OperatorKind {
     Add,
     Sub,
     Mul,
     Div,
     Pow,
+}
+
+impl FromStr for OperatorKind {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        use OperatorKind::*;
+
+        Ok(match s {
+            "+" | "plus" | "add" => Add,
+            "-" | "sub" | "minus" => Sub,
+            "*" | "times" | "mul" => Mul,
+            "/" | "div" | "over" => Div,
+            _ => return Err(()),
+        })
+    }
+}
+
+impl OperatorKind {
+    pub fn binding_power(&self) -> (u8, u8) {
+        use OperatorKind::*;
+
+        match self {
+            Add | Sub => (5, 6),
+            Mul | Div => (7, 8),
+            Pow => todo!(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -116,7 +144,7 @@ pub struct BinOp {
     pub op: ParseNode<Operator>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Prefix {
     None,
 
@@ -162,7 +190,7 @@ impl Parse for Prefix {
 }
 
 impl Prefix {
-    pub fn magnitude(&self) -> i64 {
+    pub fn magnitude(&self) -> i32 {
         match self {
             Prefix::None => 0,
             Prefix::Deca => 1,
@@ -183,7 +211,7 @@ impl Prefix {
         }
     }
 
-    pub fn smaller(&self) -> Option<(Self, i64)> {
+    pub fn smaller(&self) -> Option<(Self, i32)> {
         let pre = match self {
             Prefix::None => Self::Deci,
             Prefix::Deca => Self::None,
@@ -208,7 +236,7 @@ impl Prefix {
         Some((pre, diff))
     }
 
-    pub fn larger(&self) -> Option<(Self, i64)> {
+    pub fn larger(&self) -> Option<(Self, i32)> {
         let pre = match self {
             Prefix::None => Self::Deca,
             Prefix::Deca => Self::Hecto,
@@ -231,6 +259,59 @@ impl Prefix {
         let diff = self.magnitude() - pre.magnitude();
 
         Some((pre, diff))
+    }
+
+    pub fn iterator() -> impl Iterator<Item = Self> {
+        use Prefix::*;
+
+        [
+            None, Deca, Hecto, Kilo, Mega, Giga, Tera, Peta, Exa, Deci, Centi, Milli, Micro, Nano,
+            Pico, Femto,
+        ]
+        .iter()
+        .copied()
+    }
+
+    pub fn repr(&self) -> &'static [&'static str] {
+        use Prefix::*;
+
+        match self {
+            None => &[""],
+
+            Deca => &["deca", "da"],
+            Hecto => &["hecto", "h"],
+            Kilo => &["kilo", "k"],
+            Mega => &["mega", "M"],
+            Giga => &["giga", "G"],
+            Tera => &["tera", "T"],
+            Peta => &["peta", "P"],
+            Exa => &["exa", "E"],
+
+            Deci => &["deci", "d"],
+            Centi => &["centi", "c"],
+            Milli => &["milli", "m"],
+            Micro => &["micro"],
+            Nano => &["nano", "n"],
+            Pico => &["pico", "p"],
+            Femto => &["femto", "f"],
+        }
+    }
+
+    pub fn starts_with(s: &str) -> (Self, &str) {
+        for prefix in Self::iterator() {
+            if prefix == Self::None {
+                continue;
+            }
+
+            for repr in prefix.repr() {
+                dbg!(repr, s);
+                if let Some(rest) = s.strip_prefix(repr) {
+                    return (prefix, rest);
+                }
+            }
+        }
+
+        (Prefix::None, s)
     }
 }
 
@@ -349,6 +430,46 @@ impl Parse for Unit {
             Rule::litre => Self::Litre,
             rule => panic!("{rule:?}"),
         }
+    }
+}
+
+impl FromStr for Unit {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        use Unit::*;
+
+        let unit = match s {
+            "seconds" | "s" => Second,
+            "meters" | "m" => Meter,
+            "grams" | "g" => Gram,
+            "amperes" | "amps" | "A" => Ampere,
+            "kelvin" | "K" => Kelvin,
+            "mols" => Mol,
+            "candelas" | "cd" => Candela,
+
+            "radians" | "rad" => Radian,
+            "hertz" | "Hz" => Hertz,
+            "newton" | "N" => Newton,
+            "pascals" | "Pa" => Pascal,
+            "joules" | "J" => Joule,
+            "watts" | "W" => Watt,
+            "volts" | "V" => Volt,
+
+            "celscius" | "C" => Celsius,
+
+            "minutes" | "min" => Minute,
+            "hours" | "h" => Hour,
+            "days" | "d" => Day,
+
+            "degrees" | "deg" => Degree,
+
+            "liter" | "litre" | "L" => Litre,
+
+            _ => return Err(())
+        };
+
+        Ok(unit)
     }
 }
 
