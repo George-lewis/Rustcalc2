@@ -6,16 +6,14 @@ use std::{
 
 use itertools::Itertools;
 use lazy_static::lazy_static;
-use rug::{float::Constant, Float, Integer, ops::Pow};
 use rust_decimal::{
     prelude::{FromPrimitive, One, Signed, Zero},
     Decimal, MathematicalOps,
 };
 
-use crate::parser::{OperatorKind, Prefix, Unit};
-
 use super::parser::{
-    Binary, Expr, FnDecl, Item, Number, NumberValue, Program, Scope, Statement, ValueWithUnits, Assign, FnCall,
+    Assign, BinOp, Expr, FuncCall, FuncDecl, Item, Number, OperatorKind, ParseNode, Prefix,
+    Program, Scope, Statement, Unit,
 };
 
 // #[derive(Debug, Clone, Copy)]
@@ -55,22 +53,22 @@ impl Units {
     }
 }
 
-// #[derive(Debug, Clone)]
-// pub struct Value {
-//     pub value: Decimal,
-//     pub units: Units,
-// }
+#[derive(Debug, Clone)]
+pub struct Value {
+    value: Decimal,
+    units: Units,
+}
 
-// impl Value {
-//     fn pow(self, other: Decimal) -> Self {
-//         Self {
-//             value: self.value.powd(other),
-//             units: self.units,
-//         }
-//     }
-// }
+impl Value {
+    fn pow(self, other: Decimal) -> Self {
+        Self {
+            value: self.value.powd(other),
+            units: self.units,
+        }
+    }
+}
 
-impl Mul for ValueWithUnits {
+impl Mul for Value {
     type Output = Self;
 
     fn mul(self, other: Self) -> Self::Output {
@@ -84,18 +82,7 @@ impl Mul for ValueWithUnits {
     }
 }
 
-impl Mul<NumberValue> for ValueWithUnits {
-    type Output = Self;
-
-    fn mul(self, rhs: NumberValue) -> Self::Output {
-        Self {
-            value: self.value * rhs,
-            units: self.units,
-        }
-    }
-}
-
-impl Div for ValueWithUnits {
+impl Div for Value {
     type Output = Self;
 
     fn div(self, other: Self) -> Self::Output {
@@ -109,18 +96,7 @@ impl Div for ValueWithUnits {
     }
 }
 
-impl Div<NumberValue> for ValueWithUnits {
-    type Output = Self;
-
-    fn div(self, rhs: NumberValue) -> Self::Output {
-        Self {
-            value: self.value * rhs,
-            units: self.units,
-        }
-    }
-}
-
-impl Add for ValueWithUnits {
+impl Add for Value {
     type Output = Option<Self>;
 
     fn add(self, rhs: Self) -> Self::Output {
@@ -136,18 +112,7 @@ impl Add for ValueWithUnits {
     }
 }
 
-impl Add<NumberValue> for ValueWithUnits {
-    type Output = Self;
-
-    fn add(self, rhs: NumberValue) -> Self::Output {
-        Self {
-            value: self.value + rhs,
-            units: self.units,
-        }
-    }
-}
-
-impl Sub for ValueWithUnits {
+impl Sub for Value {
     type Output = Option<Self>;
 
     fn sub(self, rhs: Self) -> Self::Output {
@@ -162,28 +127,6 @@ impl Sub for ValueWithUnits {
     }
 }
 
-impl Sub<NumberValue> for ValueWithUnits {
-    type Output = Self;
-
-    fn sub(self, rhs: NumberValue) -> Self::Output {
-        Self {
-            value: self.value - rhs,
-            units: self.units,
-        }
-    }
-}
-
-impl Pow<i32> for ValueWithUnits {
-    type Output = Self;
-
-    fn pow(self, rhs: i32) -> Self::Output {
-        Self {
-            value: self.value.pow(rhs),
-            units: self.units,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScopeID(usize);
 
@@ -193,7 +136,7 @@ impl ScopeID {
     }
 }
 
-type FuncType = fn(&[ValueWithUnits]) -> Option<ValueWithUnits>;
+type FuncType = fn(&[Value]) -> Option<Value>;
 
 // #[derive(Debug)]
 pub struct BuiltinFunction {
@@ -213,7 +156,7 @@ impl Debug for BuiltinFunction {
 }
 
 impl BuiltinFunction {
-    pub fn call(&self, args: &[ValueWithUnits]) -> Option<ValueWithUnits> {
+    pub fn call(&self, args: &[Value]) -> Option<Value> {
         if args.len() != self.arity {
             return None;
         }
@@ -228,22 +171,24 @@ static SIN: BuiltinFunction = BuiltinFunction {
     name: "sin",
     arity: 1,
     implementation: |values| {
-        let val = values.first().unwrap().clone();
+        let val = values.first().unwrap();
 
         if val.units.len() > 1 {
             return None;
         }
 
         let value = if val.units.contains_key(&Unit::Radian) {
-            val
+            val.value
         } else if val.units.contains_key(&Unit::Degree) || val.units.is_empty() {
-            let pi = Float::with_val(200, Constant::Pi);
-            val * NumberValue::from(pi) / NumberValue::from(Integer::from(180))
+            val.value * Decimal::PI / Decimal::from_u8(180).unwrap()
         } else {
-            panic!();
+            return None;
         };
 
-        Some(value)
+        Some(Value {
+            value: value.sin(),
+            units: Units::default(),
+        })
     },
 };
 
@@ -251,16 +196,15 @@ static GCD: BuiltinFunction = BuiltinFunction {
     name: "gcd",
     arity: 2,
     implementation: |values| {
-        let a = &values[0].value;
-        let b = &values[1].value;
+        let mut a = values[0].value;
+        let mut b = values[1].value;
 
-        let (a, b) = match (a, b) {
-            (NumberValue::Integer(a), NumberValue::Integer(b)) => (a, b),
-            _ => return None,
-        };
+        while !b.is_zero() {
+            (a, b) = (b, a % b);
+        }
 
-        Some(ValueWithUnits {
-            value: a.clone().gcd(b).into(),
+        Some(Value {
+            value: a,
             units: Units::default(),
         })
     },
@@ -268,15 +212,20 @@ static GCD: BuiltinFunction = BuiltinFunction {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Callable<'s> {
-    User(&'s FnDecl),
+    User(&'s FuncDecl),
     Builtin(&'static BuiltinFunction),
 }
 
 impl<'s> Callable<'s> {
-    pub fn call(&self, args: &[ValueWithUnits], ctx: &mut Context) -> Option<ValueWithUnits> {
+    pub fn call(&self, args: &[Value], ctx: &mut Context) -> Option<Value> {
         match self {
             Callable::User(fun) => {
-                let params = fun.params.iter().map(|param| param.name.clone()).collect_vec();
+                let params = fun
+                    .params
+                    .params
+                    .iter()
+                    .map(|param| param.name.clone())
+                    .collect_vec();
 
                 for (name, value) in params.iter().zip(args) {
                     dbg!("setting param", name, &value);
@@ -295,8 +244,8 @@ impl<'s> Callable<'s> {
 #[derive(Debug, Default)]
 pub struct Context<'s> {
     fns: HashMap<String, Callable<'s>>,
-    globals: HashMap<String, ValueWithUnits>,
-    vars: HashMap<ScopeID, HashMap<String, ValueWithUnits>>,
+    globals: HashMap<String, Value>,
+    vars: HashMap<ScopeID, HashMap<String, Value>>,
 
     scopes: Vec<ScopeID>,
 
@@ -321,7 +270,7 @@ impl<'s> Context<'s> {
         self.fns.get(query).copied()
     }
 
-    fn var(&self, query: &str) -> Option<ValueWithUnits> {
+    fn var(&self, query: &str) -> Option<Value> {
         for id in self.scopes.iter().rev() {
             let vars = self.vars.get(id).unwrap();
 
@@ -335,7 +284,7 @@ impl<'s> Context<'s> {
         self.globals.get(query).cloned()
     }
 
-    fn set_var(&mut self, id: &str, val: ValueWithUnits) {
+    fn set_var(&mut self, id: &str, val: Value) {
         let table = if let Some(scope) = self.scopes.last() {
             self.vars.get_mut(scope).unwrap()
         } else {
@@ -361,35 +310,29 @@ impl Eval for Assign {
     }
 }
 
-impl Eval for Binary {
-    type Result = ValueWithUnits;
+impl Eval for BinOp {
+    type Result = Value;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
         let left = self.left.eval(ctx);
         let right = self.right.eval(ctx);
 
-        match self.op() {
+        match self.op.inner.op {
             OperatorKind::Add => (left + right).expect("units didn't match"),
             OperatorKind::Mul => left * right,
             OperatorKind::Sub => (left - right).expect("units didn't match"),
             OperatorKind::Div => left / right,
-            OperatorKind::Pow => {
-                let right = match right.value {
-                    NumberValue::Integer(i) => i,
-                    _ => panic!()
-                };
-
-                left.pow(right.to_i32().unwrap())
-            },
+            OperatorKind::Pow => left.pow(right.value),
         }
     }
 }
 
-impl Eval for FnCall {
-    type Result = Option<ValueWithUnits>;
+impl Eval for FuncCall {
+    type Result = Option<Value>;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
         let args = self
+            .args
             .args
             .iter()
             .map(|expr| (expr.eval(ctx)))
@@ -408,53 +351,51 @@ impl Eval for FnCall {
 }
 
 impl Eval for Number {
-    type Result = ValueWithUnits;
+    type Result = Value;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
-        self.value.clone()
-        // let mut units = Units::default();
-        // for (&unit, &exp) in self.value.units.deref() {
-        //     // if let Some(prefix) = &unit.prefix {
-        //     //     value = value * NumberValue::magnitude(10, prefix)
-        //     // }
+        let mut value = self.value;
 
-        //     // match unit.unit().derivation() {
-        //     // crate::parser::Derivation::Irreducible => {
-        //     units
-        //         .entry(unit)
-        //         .and_modify(|a| *a += exp)
-        //         .or_insert(exp);
-        //     // },
-        //     //     crate::parser::Derivation::Derivation(d) => {
-        //     //         for &(u, x) in d {
-        //     //             units.entry(u).and_modify(|a| *a += x).or_insert(x);
-        //     //         }
-        //     //     },
-        //     // }
-        // }
+        let mut units = Units::default();
+        for unit in &self.units {
+            if let Some(prefix) = &unit.prefix {
+                value *= Decimal::from_u8(10).unwrap().powi(prefix.magnitude() as i64);
+            }
 
-        // ValueWithUnits {
-        //     value: self.value,
-        //     units,
-        // }
+            // match unit.unit().derivation() {
+            // crate::parser::Derivation::Irreducible => {
+            units
+                .entry(unit.unit())
+                .and_modify(|a| *a += unit.exp())
+                .or_insert(unit.exp());
+            // },
+            //     crate::parser::Derivation::Derivation(d) => {
+            //         for &(u, x) in d {
+            //             units.entry(u).and_modify(|a| *a += x).or_insert(x);
+            //         }
+            //     },
+            // }
+        }
+
+        Value { value, units }
     }
 }
 
 impl Eval for Expr {
-    type Result = ValueWithUnits;
+    type Result = Value;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
         match self {
-            Expr::Var(ident) => ctx.var(&ident.name).unwrap(),
+            Expr::VarRef(ident) => ctx.var(&ident.name).unwrap(),
+            Expr::BinOp(binop) => binop.eval(ctx),
+            Expr::FuncCall(fun) => fun.eval(ctx).unwrap(),
             Expr::Number(num) => num.eval(ctx),
-            Expr::Binary(binary) => binary.eval(ctx),
-            Expr::FnCall(fun) => fun.eval(ctx).unwrap(),
         }
     }
 }
 
 impl Eval for Scope {
-    type Result = Option<ValueWithUnits>;
+    type Result = Option<Value>;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
         let mut val = None;
@@ -467,7 +408,7 @@ impl Eval for Scope {
 }
 
 impl Eval for Statement {
-    type Result = Option<ValueWithUnits>;
+    type Result = Option<Value>;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
         match self {
@@ -480,17 +421,17 @@ impl Eval for Statement {
     }
 }
 
-// impl<T: Eval> Eval for ParseNode<T> {
-//     type Result = T::Result;
+impl<T: Eval> Eval for ParseNode<T> {
+    type Result = T::Result;
 
-//     fn eval(&self, ctx: &mut Context) -> Self::Result {
-//         self.inner.eval(ctx)
-//     }
-// }
+    fn eval(&self, ctx: &mut Context) -> Self::Result {
+        self.inner.eval(ctx)
+    }
+}
 
-impl Display for ValueWithUnits {
+impl Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut value = self.value.clone();
+        let mut value = self.value;
 
         let mut units: Vec<(Prefix, Unit, i64)> = self
             .units
@@ -501,7 +442,7 @@ impl Display for ValueWithUnits {
 
         if !units.is_empty() {
             loop {
-                if value < Integer::one().into() {
+                if value < Decimal::one() {
                     let u = units
                         .iter_mut()
                         .find_or_first(|x| x.0.smaller().is_some() && x.2 > 0)
@@ -509,13 +450,13 @@ impl Display for ValueWithUnits {
 
                     let (pre, diff) = u.0.smaller().unwrap();
 
-                    value = value * NumberValue::magnitude(10, pre.magnitude());
+                    value *= Decimal::from_u8(10).unwrap().powi(diff as i64);
                     u.0 = pre;
 
                     continue;
                 }
 
-                if value > Integer::from(1000).into() {
+                if value > Decimal::from_u32(1000).unwrap() {
                     let u = units
                         .iter_mut()
                         .find_or_first(|x| x.0.larger().is_some() && x.2 > 0)
@@ -523,7 +464,7 @@ impl Display for ValueWithUnits {
 
                     let (pre, diff) = u.0.larger().unwrap();
 
-                    value = value * NumberValue::magnitude(10, diff);
+                    value *= Decimal::from_u8(10).unwrap().powi(diff as i64);
                     u.0 = pre;
 
                     continue;
@@ -554,14 +495,12 @@ pub enum Error {
     IncompatibleTypes(Units, Units),
 }
 
-pub fn eval(prog: &Program) -> Option<ValueWithUnits> {
-    dbg!(prog);
-
+pub fn eval(prog: &Program) -> Option<Value> {
     let mut ctx = Context::default();
 
-    for item in &prog.items {
-        if let Item::FnDecl(fun) = item {
-            ctx.fns.insert(fun.name().to_owned(), Callable::User(fun));
+    for item in &prog.children {
+        if let Item::FuncDecl(fun) = &item.inner {
+            ctx.fns.insert(fun.ident.name.clone(), Callable::User(fun));
         }
     }
 
@@ -570,8 +509,8 @@ pub fn eval(prog: &Program) -> Option<ValueWithUnits> {
 
     let mut val = None;
 
-    for item in &prog.items {
-        if let Item::Statement(stmt) = item {
+    for item in &prog.children {
+        if let Item::Statement(stmt) = &item.inner {
             val = stmt.eval(&mut ctx);
         }
     }

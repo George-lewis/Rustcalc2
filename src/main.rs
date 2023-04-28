@@ -1,13 +1,10 @@
 use itertools::Itertools;
-use pest_derive::Parser;
 use rug::Rational;
-use rust_decimal::Decimal;
 
-use pest::Parser;
-
-mod manual;
-mod eval;
+mod lexer;
 mod parser;
+mod eval;
+
 fn main() {
     let filename = std::env::args().nth(1).unwrap();
 
@@ -22,17 +19,19 @@ fn main() {
 
     // dbg!(e.unwrap());
 
-    let mut x = manual::lex(&input);
+    let mut x = lexer::lex(&input);
 
     dbg!(&x);
 
-    let parse = manual::parse(&mut x);
+    let parse = parser::parse(&mut x);
 
     dbg!(&parse);
     
-    let x = manual::eval(&parse.unwrap());
+    let x = eval::eval(&parse.unwrap());
 
-    dbg!(x);
+    dbg!(&x);
+
+    println!("{}", x.unwrap());
 
     // let a = NumberValue::Rational(Rational::from((3, 2)));
     // let b = NumberValue::Rational(Rational::from((3, 2)));

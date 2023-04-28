@@ -1,0 +1,9 @@
+fn per_hour(x) {
+    x / 1h
+}
+
+fn distance(speed, time) {
+    speed mul time
+}
+
+distance(per_hour(5km), 3h)

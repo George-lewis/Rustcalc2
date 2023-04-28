@@ -2,4 +2,4 @@ fn per_hour(x) {
     x / 1h
 }
 
-per_hour(22km)
+per_hour(11km) // 110 hm/h
