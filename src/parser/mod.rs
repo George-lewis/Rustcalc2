@@ -573,7 +573,7 @@ pub struct Program {
 
 #[derive(Debug)]
 pub enum ParseError {
-    None,
+    None
 }
 
 pub trait Ast: Sized {
@@ -582,6 +582,8 @@ pub trait Ast: Sized {
 
 #[derive(Debug)]
 pub struct Assign {
+    pub eq: SourceLocation,
+
     pub target: Ident,
     pub value: Expr,
 }
@@ -851,22 +853,31 @@ impl Ast for Expr {
 
 impl Ast for Assign {
     fn parse(tokens: &mut Tokens<TokenInner>) -> Result<Self, ParseError> {
-        let target = match peek!(tokens).kind {
-            TokenInner::Ident => Ident::parse(tokens)?,
-            _ => panic!(),
+        let target = if tokens.expect(TokenInner::Ident) {
+            Ident::parse(tokens)?
+        } else {
+            panic!("expected identifier")
         };
 
         tokens.consume_ws();
 
-        if !consume_if_repr_matches!(tokens, "=") {
-            panic!("no = ?");
-        }
+        let eq = if tokens.expect("=") {
+            next!(tokens)
+        } else {
+            panic!("missing =")
+        };
 
         tokens.consume_ws();
 
         let value = Expr::parse(tokens)?;
 
-        Ok(Self { target, value })
+        let assign = Self {
+            eq: eq.loc,
+            target,
+            value,
+        };
+
+        Ok(assign)
     }
 }
 
@@ -1079,7 +1090,6 @@ impl Ast for Number {
                 }
             };
 
-            dbg!(prefix, unit);
             let (pow_token, pow, _hat, _neg) = if tokens.expect("^") {
                 let hat = tokens.next();
                 

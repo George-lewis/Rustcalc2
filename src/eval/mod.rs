@@ -181,15 +181,6 @@ impl Pow<i32> for ValueWithUnits {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ScopeID(usize);
-
-impl ScopeID {
-    pub fn next(&self) -> Self {
-        Self(self.0 + 1)
-    }
-}
-
 type FuncType = fn(&[ValueWithUnits]) -> Option<ValueWithUnits>;
 
 // #[derive(Debug)]

@@ -49,8 +49,15 @@ where
     }
 
     pub fn next(&mut self) -> Option<Token<'s, Kind>> {
-        // dbg!(&self.0);
         self.0.pop_front()
+    }
+
+    pub fn next_if_match(&mut self, mat: impl Matchable<'s, Kind>) -> Option<Token<'s, Kind>> {
+        if self.expect(mat) {
+            self.next()
+        } else {
+            None
+        }
     }
 
     pub fn iterator(&self) -> impl Iterator<Item = &Token<'s, Kind>> {
@@ -70,7 +77,7 @@ where
     }
 
     pub fn match_nth(&self, n: usize, mat: impl Matchable<'s, Kind>) -> Option<bool> {
-        self.peek_nth(n).map(|t| mat.match_(&t))
+        self.peek_nth(n).map(|t| mat.match_(t))
     }
 
     pub fn expect(&self, mat: impl Matchable<'s, Kind>) -> bool {
@@ -115,99 +122,6 @@ where
 
         count
     }
-
-    // pub fn match_nth_no_ws<T: Matchable>(&self, n: usize, mat: T) -> Option<bool> {
-    //     self.peek_nth_no_ws(n).map(|t| mat.match_(&t))
-    // }
-
-    // pub fn expect_nth<T: Matchable>(&mut self, n: usize, mat: T) -> bool {
-    //     matches!(self.match_nth(n, mat), Some(true))
-    // }
-
-    // pub fn expect_nth_no_ws<T: Matchable>(&mut self, n: usize, mat: T) -> bool {
-    //     matches!(self.match_nth_no_ws(n, mat), Some(true))
-    // }
-
-    // pub fn matches(&self, mat: &[&dyn Matchable]) -> Option<bool> {
-    //     for (i, mat) in mat.iter().enumerate() {
-    //         if !mat.match_(&self.peek_nth(i)?) {
-    //             return Some(false);
-    //         }
-    //     }
-
-    //     Some(true)
-    // }
-
-    // pub fn expect<T: Matchable>(&mut self, mat: T) -> bool {
-    //     matches!(self.match_(mat), Some(true))
-    // }
-
-    // pub fn consume(&mut self, mat: impl Matchable) -> bool {
-    //     if self.expect(mat) {
-    //         self.next();
-
-    //         true
-    //     } else {
-    //         false
-    //     }
-    // }
-
-    // pub fn peek(&self) -> Option<ParseToken<'s>> {
-    //     self.peek_nth(0)
-    // }
-
-    // pub fn peek_up_to(&mut self, n: usize) -> Vec<ParseToken<'s>> {
-    //     self.iterator()
-    //         .collect()
-    // }
-
-    // pub fn next_non_ws(&mut self) -> Option<ParseToken<'s>> {
-    //     while let Some(tok) = self.next() {
-    //         if matches!(
-    //             tok.inner,
-    //             TokenInner::Whitespace | TokenInner::Newline | TokenInner::Comment
-    //         ) {
-    //             continue;
-    //         }
-
-    //         return Some(tok);
-    //     }
-    //     None
-    // }
-
-    // pub fn consume_ws(&mut self) {
-    //     loop {
-    //         let Some(peek) = self.peek() else {
-    //             return
-    //         };
-
-    //         if !matches!(
-    //             peek.inner,
-    //             TokenInner::Whitespace | TokenInner::Comment
-    //         ) {
-    //             return;
-    //         }
-
-    //         self.next();
-    //     }
-    // }
-
-    // pub fn consume_ws_lf(&mut self) {
-    //     loop {
-    //         let Some(peek) = self.peek() else {
-    //             return
-    //         };
-
-    //         if !matches!(
-    //             peek.inner,
-    //             TokenInner::Whitespace | TokenInner::Comment | TokenInner::Newline
-    //         ) {
-    //             return;
-    //         }
-
-    //         self.next();
-    //     }
-    // }
 }
 
 pub struct Lexer<'s, State>
