@@ -46,7 +46,7 @@ fn transition(tok: TokenInner, ctx: &str) -> Result<(usize, TokenInner), ()> {
 }
 
 pub fn lex(text: &str) -> Tokens<TokenInner> {
-    let mut lexer = Lexer::new(text, 2, transition);
+    let lexer = Lexer::new(text, 2, transition);
 
     lexer.run()
 }

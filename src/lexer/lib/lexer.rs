@@ -36,24 +36,6 @@ pub struct Tokens<'s, Kind>(VecDeque<Token<'s, Kind>>)
 where
     Kind: Copy + Default + Debug;
 
-// impl<'s, Kind> Tokens<'s, Kind>
-// where Kind: Copy + Default + Debug {
-//     pub fn match_(&self, mat: impl Matchable<'s, Kind>) -> Option<bool> {
-//         self.peek().map(|t| mat.match_(t))
-//     }
-
-//     pub fn match_nth(&self, idx: usize, kind: Kind) -> Option<bool> {
-//         self.peek_nth(idx).map(|t| t.kind == kind)
-//     }
-
-//     pub fn consume(&mut self, kind: Kind) -> Option<Token<'s, Kind>> {
-//         match self.match_(kind) {
-//             Some(true) => self.0.pop_front(),
-//             _ => None,
-//         }
-//     }
-// }
-
 impl<'s, Kind> Tokens<'s, Kind>
 where
     Kind: Copy + Default + Debug,
@@ -71,29 +53,9 @@ where
         self.0.pop_front()
     }
 
-    pub fn iterator<'x>(&'x self) -> impl Iterator<Item = &'x Token<'s, Kind>> + 'x {
+    pub fn iterator(&self) -> impl Iterator<Item = &Token<'s, Kind>> {
         self.0.iter()
     }
-
-    // pub fn peek_nth_no_ws(&self, i: usize) -> Option<ParseToken<'s>> {
-    //     use TokenInner::*;
-
-    //     let mut count = 0;
-
-    //     for token in &self.tokens {
-    //         if matches!(token.inner, Whitespace | Comment) {
-    //             continue;
-    //         }
-
-    //         if count == i {
-    //             return Some(self.map(*token));
-    //         }
-
-    //         count += 1;
-    //     }
-
-    //     None
-    // }
 
     pub fn replace(&mut self, toks: &[Token<'s, Kind>]) {
         self.0.pop_front();

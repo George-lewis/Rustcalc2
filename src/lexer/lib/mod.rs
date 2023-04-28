@@ -1,5 +1,4 @@
 mod lexer;
-mod matchable;
 
 pub use lexer::{Lexer, Token, Tokens, Matchable};
 
