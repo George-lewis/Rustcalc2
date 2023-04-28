@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, fmt::Debug, ops::DerefMut};
+use std::{collections::VecDeque, fmt::Debug};
 
 use super::SourceLocation;
 

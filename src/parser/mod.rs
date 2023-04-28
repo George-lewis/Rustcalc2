@@ -2,10 +2,9 @@ use core::panic;
 use std::{
     borrow::Borrow,
     cmp::Ordering,
-    error::Error,
     fmt::{Debug, Display},
     num::NonZeroU32,
-    ops::{Add, Deref, Div, Mul, Sub},
+    ops::{Add, Div, Mul, Sub},
     str::FromStr,
 };
 
@@ -1081,7 +1080,7 @@ impl Ast for Number {
             };
 
             dbg!(prefix, unit);
-            let (pow_token, pow, hat, neg) = if tokens.expect("^") {
+            let (pow_token, pow, _hat, _neg) = if tokens.expect("^") {
                 let hat = tokens.next();
                 
                 let (neg, mult) = if tokens.expect("-") {

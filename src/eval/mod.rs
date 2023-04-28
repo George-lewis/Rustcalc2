@@ -1,11 +1,11 @@
 use std::{
     collections::HashMap,
     fmt::{Debug, Display},
-    ops::{Add, AddAssign, Deref, DerefMut, Div, Mul, Sub},
+    ops::{Add, Deref, DerefMut, Div, Mul, Sub},
 };
 
 use itertools::Itertools;
-use lazy_static::lazy_static;
+
 use num_traits::One;
 use rug::{float::Constant, ops::Pow, Float, Integer};
 
@@ -436,7 +436,7 @@ impl Eval for FnCall {
 impl Eval for Number {
     type Result = ValueWithUnits;
 
-    fn eval(&self, ctx: &mut Context) -> Self::Result {
+    fn eval(&self, _ctx: &mut Context) -> Self::Result {
         self.value.clone()
         // let mut units = Units::default();
         // for (&unit, &exp) in self.value.units.deref() {
