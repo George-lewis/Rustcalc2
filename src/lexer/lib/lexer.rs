@@ -153,7 +153,7 @@ where
     cursor: SourceLocation,
 
     ctxlen: usize,
-    
+
     transition: TransitionFn<State>,
     state: State,
     tokens: VecDeque<Token<'s, State>>,

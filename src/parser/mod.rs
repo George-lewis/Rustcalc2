@@ -523,45 +523,36 @@ pub fn split_number_base<'s>(
     tokens: &mut Tokens<'s, TokenInner>,
     base: NonZeroU32,
 ) -> Token<'s, TokenInner> {
+    use TokenInner::*;
+
     let digits = digits_for_base(base);
 
-    let number = if matches!(
-        tokens.peek(),
-        Some(Token {
-            kind: TokenInner::Number | TokenInner::Ident,
-            ..
-        })
-    ) {
-        peek!(tokens)
-    } else {
+    let Some(Token { repr: SourceRepr { loc, repr }, kind: Number | Ident }) = tokens.peek().copied() else {
         panic!()
     };
 
-    let Some(pos) = number.repr().find(|c| !digits.contains(&c)) else {
+    let Some(pos) = repr.find(|c| !digits.contains(&c)) else {
         return next!(tokens);
     };
 
-    let loc = number.repr;
-    let repr = number.repr;
-
     let a = Token {
         repr: SourceRepr {
-            loc: loc.loc,
-            repr: &repr.repr[..pos],
+            loc,
+            repr: &repr[..pos],
         },
-        kind: TokenInner::Number,
+        kind: Number,
     };
 
     let b = Token {
         repr: SourceRepr {
             loc: SourceLocation {
-                line: loc.loc.line,
-                col: loc.loc.col,
-                pos: loc.loc.pos + pos,
+                line: loc.line,
+                col: loc.col,
+                pos: loc.pos + pos,
             },
-            repr: &repr.repr[pos..],
+            repr: &repr[pos..],
         },
-        kind: TokenInner::Ident,
+        kind: Ident,
     };
 
     tokens.replace(&[b]);
