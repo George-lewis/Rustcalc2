@@ -203,7 +203,6 @@ impl Pow<i32> for ValueWithUnits {
 
 type FuncType = fn(&[ValueWithUnits]) -> Option<ValueWithUnits>;
 
-// #[derive(Debug)]
 pub struct BuiltinFunction {
     pub name: &'static str,
     pub arity: usize,
@@ -308,7 +307,15 @@ impl<'s> Callable<'s> {
     pub fn call(&self, args: &[ValueWithUnits], ctx: &mut Context) -> Option<ValueWithUnits> {
         match self {
             Callable::User(fun) => {
-                let iter = fun.params().iter().map(|p| p.name()).zip(args);
+                if fun.params().len() != args.len() {
+                    panic!()
+                }
+
+                let iter = fun
+                    .params()
+                    .iter()
+                    .map(|p| p.name())
+                    .zip(args);
 
                 for (name, value) in iter {
                     ctx.set_var(name.to_string(), value.clone());
