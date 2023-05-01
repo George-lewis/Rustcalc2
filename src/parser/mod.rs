@@ -767,15 +767,10 @@ impl<'s> Ast<'s> for UnitsNode<'s> {
         loop {
             let unit = UnitNode::parse(tokens)?;
 
-            if !tokens.matches(&[
-                &UNIT_DELIM,
-                &Ident
-            ]) {
+            if !tokens.matches(&[&UNIT_DELIM, &Ident]) {
                 let units = builder.complete(unit);
 
-                let node = Self {
-                    items: units,
-                };
+                let node = Self { items: units };
 
                 return Ok(node);
             }
