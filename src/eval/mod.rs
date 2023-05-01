@@ -312,6 +312,8 @@ impl<'s> Eval for Binary<'s> {
         let left = self.left.eval(ctx);
         let right = self.right.eval(ctx);
 
+        dbg!(&left, &right, self.op());
+
         match self.op() {
             OperatorKind::Add => (left + right).expect("units didn't match"),
             OperatorKind::Mul => left * right,
@@ -403,21 +405,21 @@ impl<'s> Eval for Number<'s> {
 
             let SourceRepr { repr, .. } = unit.unit;
 
-            let (prefix, unit) = if repr == "kg" {
-                (Prefix::None, Unit::Kilogram)
+            let unit = if repr == "kg" {
+                Unit::Kilogram
             } else {
                 let (prefix, rest) = Prefix::starts_with(repr);
 
                 if let Ok(unit) = Unit::from_str(rest) {
-                    (prefix, unit)
+                    value = value * NumberValue::magnitude(10, prefix.magnitude());
+
+                    unit
                 } else if let Ok(unit) = Unit::from_str(repr) {
-                    (Prefix::None, unit)
+                    unit
                 } else {
                     panic!("couldn't parse unit; {repr}")
                 }
             };
-
-            value = value * NumberValue::magnitude(10, prefix.magnitude());
 
             units.entry(unit).and_modify(|x| *x += pow).or_insert(pow);
         }
@@ -465,14 +467,6 @@ impl<'s> Eval for Statement<'s> {
         }
     }
 }
-
-// impl<T: Eval> Eval for ParseNode<T> {
-//     type Result = T::Result;
-
-//     fn eval(&self, ctx: &mut Context) -> Self::Result {
-//         self.inner.eval(ctx)
-//     }
-// }
 
 impl Display for ValueWithUnits {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -554,6 +548,7 @@ pub fn eval(prog: &Program) -> Option<ValueWithUnits> {
         }
     }
 
+    // todo: make this better
     ctx.fns.insert("sin".to_string(), Callable::Builtin(&SIN));
     ctx.fns.insert("cos".to_string(), Callable::Builtin(&COS));
     ctx.fns.insert("tan".to_string(), Callable::Builtin(&TAN));

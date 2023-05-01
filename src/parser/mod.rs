@@ -13,7 +13,7 @@ use crate::{
     model::Unit,
 };
 
-use num_traits::PrimInt;
+use num_traits::{One, PrimInt};
 
 use itertools::Itertools;
 use rug::{
@@ -1057,7 +1057,9 @@ pub enum NumberValue {
 
 impl NumberValue {
     pub fn magnitude(base: u32, pow: i32) -> Self {
-        let base: Self = if pow > 0 {
+        let base: Self = if pow == 0 {
+            Integer::one().into()
+        } else if pow > 0 {
             Integer::from(base).into()
         } else {
             Float::with_val(200, base).into()
