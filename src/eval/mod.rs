@@ -1,15 +1,25 @@
 use std::{
     collections::HashMap,
     fmt::{Debug, Display},
-    ops::{Add, Deref, DerefMut, Div, Mul, Sub}, num::NonZeroU32,
+    num::NonZeroU32,
+    ops::{Add, Deref, DerefMut, Div, Mul, Sub},
+    str::FromStr,
 };
 
 use itertools::Itertools;
 
 use num_traits::One;
-use rug::{float::Constant, ops::{Pow, CompleteRound}, Float, Integer, Complete};
+use rug::{
+    float::Constant,
+    ops::{CompleteRound, Pow},
+    Complete, Float, Integer,
+};
 
-use crate::{parser::{OperatorKind}, model::{Unit, Prefix}};
+use crate::{
+    lexer::SourceRepr,
+    model::{Prefix, Unit},
+    parser::OperatorKind,
+};
 
 use super::parser::{
     Assign, Binary, Expr, FnCall, FnDecl, Item, Number, NumberValue, Program, Scope, Statement,
@@ -24,6 +34,16 @@ use super::parser::{
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Units(HashMap<Unit, i64>);
+
+impl Units {
+    pub fn has_unit(&self, unit: &Unit) -> bool {
+        if let Some(pow) = self.0.get(unit) {
+            *pow != 0
+        } else {
+            false
+        }
+    }
+}
 
 impl Deref for Units {
     type Target = HashMap<Unit, i64>;
@@ -112,7 +132,7 @@ impl Div<NumberValue> for ValueWithUnits {
 
     fn div(self, rhs: NumberValue) -> Self::Output {
         Self {
-            value: self.value * rhs,
+            value: self.value / rhs,
             units: self.units,
         }
     }
@@ -222,9 +242,9 @@ static SIN: BuiltinFunction = BuiltinFunction {
             return None;
         }
 
-        let value = if val.units.contains_key(&Unit::Radian) {
+        let value = if val.has_unit(&Unit::Radian) {
             val
-        } else if val.units.contains_key(&Unit::Degree) || val.units.is_empty() {
+        } else if val.has_unit(&Unit::Degree) || val.unitless() {
             let pi = Float::with_val(200, Constant::Pi);
             val * NumberValue::from(pi) / NumberValue::from(Integer::from(180))
         } else {
@@ -238,10 +258,12 @@ static SIN: BuiltinFunction = BuiltinFunction {
             NumberValue::Complex(_) => panic!(),
         };
 
-        Some(ValueWithUnits {
+        let val = ValueWithUnits {
             value: float.sin().into(),
             units: Units::default(),
-        })
+        };
+
+        Some(val)
     },
 };
 
@@ -249,24 +271,30 @@ static GCD: BuiltinFunction = BuiltinFunction {
     name: "gcd",
     arity: 2,
     implementation: |values| {
-        let a = &values[0].value;
-        let b = &values[1].value;
+        let a = &values[0];
 
-        let (a, b) = match (a, b) {
-            (NumberValue::Integer(a), NumberValue::Integer(b)) => (a, b),
-            _ => {
-                println!("GCD only accepts integers");
-                return Some(ValueWithUnits {
-                    value: Integer::from(-1).into(),
-                    units: Default::default(),
-                });
-            }
+        if !a.unitless() {
+            return None;
+        }
+
+        let NumberValue::Integer(a) = &a.value else {
+            return None;
         };
 
-        Some(ValueWithUnits {
-            value: a.clone().gcd(b).into(),
-            units: Units::default(),
-        })
+        let b = &values[1];
+
+        if !b.unitless() {
+            return None;
+        }
+
+        let NumberValue::Integer(b) = &b.value else {
+            return None;
+        };
+
+        let value: NumberValue = a.clone().gcd(b).into();
+        let value: ValueWithUnits = value.into();
+
+        Some(value)
     },
 };
 
@@ -375,9 +403,7 @@ impl<'s> Eval for Binary<'s> {
         let left = self.left.eval(ctx);
         let right = self.right.eval(ctx);
 
-        dbg!(&left, &right);
-
-        let out = match self.op() {
+        match self.op() {
             OperatorKind::Add => (left + right).expect("units didn't match"),
             OperatorKind::Mul => left * right,
             OperatorKind::Sub => (left - right).expect("units didn't match"),
@@ -390,18 +416,7 @@ impl<'s> Eval for Binary<'s> {
 
                 left.pow(right.to_i32().unwrap())
             }
-        };
-
-        // dbg!(&out);
-
-        // match &out.value {
-        //     NumberValue::Rational(r) => {
-        //         dbg!(r.is_integer());
-        //     },
-        //     _ => {}
-        // }
-
-        out
+        }
     }
 }
 
@@ -409,11 +424,15 @@ impl<'s> Eval for FnCall<'s> {
     type Result = Option<ValueWithUnits>;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
-        let args = self.args().iter().map(|expr| (expr.eval(ctx))).collect_vec();
+        let args = self
+            .args()
+            .iter()
+            .map(|expr| (expr.eval(ctx)))
+            .collect_vec();
 
         ctx.enter_scope();
 
-        let fun = ctx.fun(&self.ident.name()).unwrap();
+        let fun = ctx.fun(self.ident.name()).unwrap();
 
         let result = fun.call(&args, ctx);
 
@@ -436,15 +455,9 @@ impl<'s> Eval for Number<'s> {
         let repr = self.body.repr.repr;
 
         let mut value: NumberValue = if repr.contains('.') {
-            Float::parse_radix(repr, base)
-                .unwrap()
-                .complete(200)
-                .into()
+            Float::parse_radix(repr, base).unwrap().complete(200).into()
         } else {
-            Integer::parse_radix(repr, base)
-                .unwrap()
-                .complete()
-                .into()
+            Integer::parse_radix(repr, base).unwrap().complete().into()
         };
 
         if self.minus.is_some() {
@@ -464,92 +477,43 @@ impl<'s> Eval for Number<'s> {
 
         let mut units = Units::default();
 
-        // self.units.u
+        for unit in self.units() {
+            let pow = if let Some(pow) = unit.pow {
+                let Ok(exp) = pow.exp.repr.parse::<i64>() else {
+                    panic!("failed to parse exponent")
+                };
 
-        // loop {
-        //     // dbg!(peek!(tokens));
-        //     let Token {
-        //         repr: unit_loc,
-        //         repr: unit_repr,
-        //         ..
-        //     } =
+                if pow.minus.is_some() {
+                    -exp
+                } else {
+                    exp
+                }
+            } else {
+                1
+            };
 
-        //     // if let Some(after) = after.take() {
-        //     //     after
-        //     // } else {
-        //         {
-        //         if !tokens.expect(TokenInner::Ident) {
-        //             break;
-        //         }
+            let SourceRepr { repr, .. } = unit.unit;
 
-        //         next!(tokens)
-        //     };
-        //     // };
+            let (prefix, unit) = if repr == "kg" {
+                (Prefix::None, Unit::Kilogram)
+            } else {
+                let (prefix, rest) = Prefix::starts_with(repr);
 
-        //     let (prefix, unit) = if unit_repr == "kg" {
-        //         (Prefix::None, Unit::Kilogram)
-        //     } else {
-        //         let (prefix, rest) = Prefix::starts_with(unit_repr);
+                if let Ok(unit) = Unit::from_str(rest) {
+                    (prefix, unit)
+                } else if let Ok(unit) = Unit::from_str(repr) {
+                    (Prefix::None, unit)
+                } else {
+                    panic!("couldn't parse unit; {repr}")
+                }
+            };
 
-        //         if let Ok(unit) = Unit::from_str(rest) {
-        //             (prefix, unit)
-        //         } else {
-        //             (Prefix::None, Unit::from_str(unit_repr).unwrap())
-        //         }
-        //     };
+            value = value * NumberValue::magnitude(10, prefix.magnitude());
 
-        //     let (pow_token, pow, _hat, _neg) = if tokens.expect("^") {
-        //         let hat = tokens.next();
-
-        //         let (neg, mult) = if tokens.expect("-") {
-        //             (tokens.next(), -1)
-        //         } else {
-        //             (None, 1)
-        //         };
-
-        //         let pow_token = next!(tokens);
-        //         let pow: i64 = pow_token.repr.parse().unwrap();
-
-        //         (Some(pow_token), pow * mult, hat, neg)
-        //     } else {
-        //         (None, 1, None, None)
-        //     };
-
-        //     let mag = prefix.magnitude();
-
-        //     let mult = match mag.cmp(&0) {
-        //         Ordering::Equal => Integer::one().into(),
-        //         Ordering::Greater => Integer::from(10).pow(mag as u32).into(),
-        //         Ordering::Less => Float::with_val(200, 10).pow(mag).into(),
-        //     };
-
-        //     value = value * mult;
-
-        //     unit_tokens.push(SourceLocation {
-        //         line: unit_loc.line,
-        //         col: unit_loc.col,
-        //         start: unit_loc.start,
-        //         end: if let Some(tok) = pow_token {
-        //             tok.repr.end
-        //         } else {
-        //             unit_loc.end
-        //         },
-        //     });
-
-        //     units.entry(unit).and_modify(|x| *x += pow).or_insert(pow);
-
-        //     if !tokens.expect("'") {
-        //         break;
-        //     }
-
-        //     // consume '
-        //     tokens.next();
-        // }
-
-        ValueWithUnits {
-            value,
-            units,
+            units.entry(unit).and_modify(|x| *x += pow).or_insert(pow);
         }
+
+        ValueWithUnits { value, units }
     }
 }
 
@@ -558,7 +522,7 @@ impl<'s> Eval for Expr<'s> {
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
         match self {
-            Expr::Var(ident) => ctx.var(&ident.name()).unwrap(),
+            Expr::Var(ident) => ctx.var(ident.name()).unwrap(),
             Expr::Number(num) => num.eval(ctx),
             Expr::Binary(binary) => binary.eval(ctx),
             Expr::FnCall(fun) => fun.eval(ctx).unwrap(),

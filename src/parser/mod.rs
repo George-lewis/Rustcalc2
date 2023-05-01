@@ -10,9 +10,9 @@ use std::{
     str::FromStr,
 };
 
-use crate::lexer::{Matchable, SourceLocation, SourceRepr, Symbol, Token, TokenInner, Tokens};
+use crate::{lexer::{Matchable, SourceLocation, SourceRepr, Symbol, Token, TokenInner, Tokens}, model::Unit};
 
-use num_traits::identities::One;
+use num_traits::{identities::One, PrimInt};
 
 use itertools::Itertools;
 use rug::{
@@ -742,13 +742,19 @@ impl<'s> Ast<'s> for UnitNode<'s> {
 
 #[derive(Debug, Clone)]
 pub struct UnitsNode<'s> {
-    pub units: Delimited<UnitNode<'s>, SourceRepr<'s>>,
+    items: Delimited<UnitNode<'s>, SourceRepr<'s>>,
+}
+
+impl<'s> UnitsNode<'s> {
+    pub fn units(&self) -> &[UnitNode<'s>] {
+        self.items.items()
+    }
 }
 
 impl<'s> UnitsNode<'s> {
     pub fn empty() -> Self {
         Self {
-            units: DelimitedBuilder::default().empty(),
+            items: DelimitedBuilder::default().empty(),
         }
     }
 }
@@ -764,7 +770,7 @@ impl<'s> Ast<'s> for UnitsNode<'s> {
                 let units = builder.complete(unit);
 
                 let node = Self {
-                    units,
+                    items: units,
                 };
 
                 return Ok(node);
@@ -1156,6 +1162,12 @@ impl NumberValue {
     }
 }
 
+impl From<i32> for NumberValue {
+    fn from(value: i32) -> Self {
+        Self::Integer(Integer::from(value))
+    }
+}
+
 impl From<Integer> for NumberValue {
     fn from(value: Integer) -> Self {
         Self::Integer(value)
@@ -1381,6 +1393,15 @@ pub struct ValueWithUnits {
     pub units: Units,
 }
 
+impl From<NumberValue> for ValueWithUnits {
+    fn from(value: NumberValue) -> Self {
+        Self {
+            value,
+            units: Units::default()
+        }
+    }
+}
+
 impl ValueWithUnits {
     pub fn map<F>(self, f: F) -> Self
     where
@@ -1390,6 +1411,14 @@ impl ValueWithUnits {
             value: f(self.value),
             units: self.units,
         }
+    }
+
+    pub fn has_unit(&self, unit: &Unit) -> bool {
+        self.units.has_unit(unit)
+    }
+
+    pub fn unitless(&self) -> bool {
+        self.units.is_empty()
     }
 }
 
@@ -1401,4 +1430,10 @@ pub struct Number<'s> {
     pub science: Option<Scientific<'s>>,
     pub units: UnitsNode<'s>,
     // pub value: ValueWithUnits,
+}
+
+impl<'s> Number<'s> {
+    pub fn units(&self) -> &[UnitNode<'s>] {
+        self.units.units()
+    }
 }

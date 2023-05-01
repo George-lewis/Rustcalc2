@@ -100,6 +100,10 @@ where
     }
 
     pub fn matches(&self, mats: &[&dyn Matchable<'s, Kind>]) -> bool {
+        if self.0.len() < mats.len() {
+            return false;
+        }
+
         for (mat, tok) in mats.iter().zip(&self.0) {
             if !mat.match_(tok) {
                 return false;
