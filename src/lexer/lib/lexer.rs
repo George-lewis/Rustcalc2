@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, fmt::Debug};
 
-use super::SourceLocation;
+use super::{SourceLocation, SourceRepr};
 
 pub trait Matchable<'s, Kind>
 where
@@ -16,8 +16,7 @@ pub struct Token<'s, State>
 where
     State: Copy + Default + Debug,
 {
-    pub loc: SourceLocation,
-    pub repr: &'s str,
+    pub repr: SourceRepr<'s>,
 
     pub kind: State,
 }
@@ -28,6 +27,18 @@ where
 {
     pub fn match_(&self, mat: impl Matchable<'s, State>) -> bool {
         mat.match_(self)
+    }
+
+    pub fn start(&self) -> usize {
+        self.repr.start()
+    }
+
+    pub fn end(&self) -> usize {
+        self.repr.end()
+    }
+
+    pub fn repr(&self) -> &str {
+        self.repr.repr
     }
 }
 
@@ -52,9 +63,9 @@ where
         self.0.pop_front()
     }
 
-    pub fn next_if_match(&mut self, mat: impl Matchable<'s, Kind>) -> Option<Token<'s, Kind>> {
+    pub fn next_if_match(&mut self, mat: impl Matchable<'s, Kind>) -> Option<SourceRepr<'s>> {
         if self.expect(mat) {
-            self.next()
+            self.next().map(|t| t.repr)
         } else {
             None
         }
@@ -78,6 +89,10 @@ where
 
     pub fn match_nth(&self, n: usize, mat: impl Matchable<'s, Kind>) -> Option<bool> {
         self.peek_nth(n).map(|t| mat.match_(t))
+    }
+
+    pub fn expect_nth(&self, n: usize, mat: impl Matchable<'s, Kind>) -> bool {
+        matches!(self.match_nth(n, mat), Some(true))
     }
 
     pub fn expect(&self, mat: impl Matchable<'s, Kind>) -> bool {
@@ -172,12 +187,15 @@ where
             line: self.line,
             col: self.col,
             start: self.start,
-            end: self.cursor,
+        };
+
+        let repr = SourceRepr {
+            loc,
+            repr: &self.input[loc.start..self.cursor],
         };
 
         let tok = Token {
-            loc,
-            repr: &self.input[loc.start..loc.end],
+            repr,
             kind: self.state,
         };
 

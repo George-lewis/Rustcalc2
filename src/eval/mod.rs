@@ -1,15 +1,15 @@
 use std::{
     collections::HashMap,
     fmt::{Debug, Display},
-    ops::{Add, Deref, DerefMut, Div, Mul, Sub},
+    ops::{Add, Deref, DerefMut, Div, Mul, Sub}, num::NonZeroU32,
 };
 
 use itertools::Itertools;
 
 use num_traits::One;
-use rug::{float::Constant, ops::Pow, Float, Integer};
+use rug::{float::Constant, ops::{Pow, CompleteRound}, Float, Integer, Complete};
 
-use crate::parser::{OperatorKind, Prefix, Unit};
+use crate::{parser::{OperatorKind}, model::{Unit, Prefix}};
 
 use super::parser::{
     Assign, Binary, Expr, FnCall, FnDecl, Item, Number, NumberValue, Program, Scope, Statement,
@@ -272,7 +272,7 @@ static GCD: BuiltinFunction = BuiltinFunction {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Callable<'s> {
-    User(&'s FnDecl),
+    User(&'s FnDecl<'s>),
     Builtin(&'static BuiltinFunction),
 }
 
@@ -280,10 +280,10 @@ impl<'s> Callable<'s> {
     pub fn call(&self, args: &[ValueWithUnits], ctx: &mut Context) -> Option<ValueWithUnits> {
         match self {
             Callable::User(fun) => {
-                let iter = fun.params.iter().map(|p| &p.name).zip(args);
+                let iter = fun.params().iter().map(|p| p.name()).zip(args);
 
                 for (name, value) in iter {
-                    ctx.set_var(name.clone(), value.clone());
+                    ctx.set_var(name.to_string(), value.clone());
                 }
 
                 fun.scope.eval(ctx)
@@ -301,7 +301,6 @@ pub struct Context<'s> {
 
 impl<'s> Default for Context<'s> {
     fn default() -> Self {
-
         // We always have at least one scope, the global scope
         Self {
             fns: HashMap::new(),
@@ -360,16 +359,16 @@ pub trait Eval {
     fn eval(&self, ctx: &mut Context) -> Self::Result;
 }
 
-impl Eval for Assign {
+impl<'s> Eval for Assign<'s> {
     type Result = ();
 
     fn eval(&self, ctx: &mut Context) {
         let val = self.value.eval(ctx);
-        ctx.set_var(self.target.name.clone(), val);
+        ctx.set_var(self.target.name().to_string(), val);
     }
 }
 
-impl Eval for Binary {
+impl<'s> Eval for Binary<'s> {
     type Result = ValueWithUnits;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
@@ -406,15 +405,15 @@ impl Eval for Binary {
     }
 }
 
-impl Eval for FnCall {
+impl<'s> Eval for FnCall<'s> {
     type Result = Option<ValueWithUnits>;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
-        let args = self.args.iter().map(|expr| (expr.eval(ctx))).collect_vec();
+        let args = self.args().iter().map(|expr| (expr.eval(ctx))).collect_vec();
 
         ctx.enter_scope();
 
-        let fun = ctx.fun(&self.ident.name).unwrap();
+        let fun = ctx.fun(&self.ident.name()).unwrap();
 
         let result = fun.call(&args, ctx);
 
@@ -424,45 +423,142 @@ impl Eval for FnCall {
     }
 }
 
-impl Eval for Number {
+impl<'s> Eval for Number<'s> {
     type Result = ValueWithUnits;
 
     fn eval(&self, _ctx: &mut Context) -> Self::Result {
-        self.value.clone()
-        // let mut units = Units::default();
-        // for (&unit, &exp) in self.value.units.deref() {
-        //     // if let Some(prefix) = &unit.prefix {
-        //     //     value = value * NumberValue::magnitude(10, prefix)
-        //     // }
+        let base = if let Some(base) = self.base {
+            base.base.get() as _
+        } else {
+            10
+        };
 
-        //     // match unit.unit().derivation() {
-        //     // crate::parser::Derivation::Irreducible => {
-        //     units
-        //         .entry(unit)
-        //         .and_modify(|a| *a += exp)
-        //         .or_insert(exp);
-        //     // },
-        //     //     crate::parser::Derivation::Derivation(d) => {
-        //     //         for &(u, x) in d {
-        //     //             units.entry(u).and_modify(|a| *a += x).or_insert(x);
-        //     //         }
-        //     //     },
-        //     // }
+        let repr = self.body.repr.repr;
+
+        let mut value: NumberValue = if repr.contains('.') {
+            Float::parse_radix(repr, base)
+                .unwrap()
+                .complete(200)
+                .into()
+        } else {
+            Integer::parse_radix(repr, base)
+                .unwrap()
+                .complete()
+                .into()
+        };
+
+        if self.minus.is_some() {
+            value = value * Integer::from(-1).into();
+        }
+
+        if let Some(science) = self.science {
+            let mag = science.num.repr.parse().unwrap();
+            let mut mag = NumberValue::magnitude(base as _, mag);
+
+            if science.minus.is_some() {
+                mag = mag * Integer::from(-1).into();
+            }
+
+            value = value * mag;
+        }
+
+        let mut units = Units::default();
+
+        // self.units.u
+
+        // loop {
+        //     // dbg!(peek!(tokens));
+        //     let Token {
+        //         repr: unit_loc,
+        //         repr: unit_repr,
+        //         ..
+        //     } =
+
+        //     // if let Some(after) = after.take() {
+        //     //     after
+        //     // } else {
+        //         {
+        //         if !tokens.expect(TokenInner::Ident) {
+        //             break;
+        //         }
+
+        //         next!(tokens)
+        //     };
+        //     // };
+
+        //     let (prefix, unit) = if unit_repr == "kg" {
+        //         (Prefix::None, Unit::Kilogram)
+        //     } else {
+        //         let (prefix, rest) = Prefix::starts_with(unit_repr);
+
+        //         if let Ok(unit) = Unit::from_str(rest) {
+        //             (prefix, unit)
+        //         } else {
+        //             (Prefix::None, Unit::from_str(unit_repr).unwrap())
+        //         }
+        //     };
+
+        //     let (pow_token, pow, _hat, _neg) = if tokens.expect("^") {
+        //         let hat = tokens.next();
+
+        //         let (neg, mult) = if tokens.expect("-") {
+        //             (tokens.next(), -1)
+        //         } else {
+        //             (None, 1)
+        //         };
+
+        //         let pow_token = next!(tokens);
+        //         let pow: i64 = pow_token.repr.parse().unwrap();
+
+        //         (Some(pow_token), pow * mult, hat, neg)
+        //     } else {
+        //         (None, 1, None, None)
+        //     };
+
+        //     let mag = prefix.magnitude();
+
+        //     let mult = match mag.cmp(&0) {
+        //         Ordering::Equal => Integer::one().into(),
+        //         Ordering::Greater => Integer::from(10).pow(mag as u32).into(),
+        //         Ordering::Less => Float::with_val(200, 10).pow(mag).into(),
+        //     };
+
+        //     value = value * mult;
+
+        //     unit_tokens.push(SourceLocation {
+        //         line: unit_loc.line,
+        //         col: unit_loc.col,
+        //         start: unit_loc.start,
+        //         end: if let Some(tok) = pow_token {
+        //             tok.repr.end
+        //         } else {
+        //             unit_loc.end
+        //         },
+        //     });
+
+        //     units.entry(unit).and_modify(|x| *x += pow).or_insert(pow);
+
+        //     if !tokens.expect("'") {
+        //         break;
+        //     }
+
+        //     // consume '
+        //     tokens.next();
         // }
 
-        // ValueWithUnits {
-        //     value: self.value,
-        //     units,
-        // }
+        ValueWithUnits {
+            value,
+            units,
+        }
     }
 }
 
-impl Eval for Expr {
+impl<'s> Eval for Expr<'s> {
     type Result = ValueWithUnits;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
         match self {
-            Expr::Var(ident) => ctx.var(&ident.name).unwrap(),
+            Expr::Var(ident) => ctx.var(&ident.name()).unwrap(),
             Expr::Number(num) => num.eval(ctx),
             Expr::Binary(binary) => binary.eval(ctx),
             Expr::FnCall(fun) => fun.eval(ctx).unwrap(),
@@ -470,7 +566,7 @@ impl Eval for Expr {
     }
 }
 
-impl Eval for Scope {
+impl<'s> Eval for Scope<'s> {
     type Result = Option<ValueWithUnits>;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {
@@ -483,7 +579,7 @@ impl Eval for Scope {
     }
 }
 
-impl Eval for Statement {
+impl<'s> Eval for Statement<'s> {
     type Result = Option<ValueWithUnits>;
 
     fn eval(&self, ctx: &mut Context) -> Self::Result {

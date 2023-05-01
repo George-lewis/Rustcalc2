@@ -5,7 +5,7 @@ pub use model::{Symbol, TokenInner};
 
 use lib::Lexer;
 
-pub use lib::{Matchable, SourceLocation, Token, Tokens};
+pub use lib::{Matchable, SourceLocation, Token, Tokens, SourceRepr};
 
 fn transition(tok: TokenInner, ctx: &str) -> Result<(usize, TokenInner), ()> {
     use TokenInner::*;
