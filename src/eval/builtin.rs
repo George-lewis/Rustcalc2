@@ -7,8 +7,6 @@ use crate::{
 
 use std::fmt::Debug;
 
-use super::Units;
-
 type FuncType = fn(&[ValueWithUnits]) -> Option<ValueWithUnits>;
 
 pub struct BuiltinFunction {
