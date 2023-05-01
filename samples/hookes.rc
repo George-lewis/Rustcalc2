@@ -3,6 +3,6 @@ fn hookes(k, x) {
     k times x
 }
 
-force = hookes(3 N'm^-1, 10m / 2)
+force = hookes(3 N*m^-1, 10m / 2)
 
 force // this should be in Newtons
