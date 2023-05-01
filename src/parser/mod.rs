@@ -26,6 +26,8 @@ use super::eval::Units;
 use Symbol::*;
 use TokenInner::*;
 
+const UNIT_DELIM: Symbol = Symbol::Asterisk;
+
 macro_rules! consume_if_repr_matches {
     ($tokens:ident, $repr:expr) => {
         if $tokens.peek().unwrap().repr == $repr {
@@ -521,6 +523,11 @@ pub fn digits_for_base(base: NonZeroU32) -> &'static [char] {
     }
 }
 
+pub fn is_base(repr: &str, base: NonZeroU32) -> bool {
+    let digits = digits_for_base(base);
+    repr.chars().all(|c| digits.contains(&c))
+}
+
 pub fn split_number_base<'s>(
     tokens: &mut Tokens<'s, TokenInner>,
     base: NonZeroU32,
@@ -760,7 +767,10 @@ impl<'s> Ast<'s> for UnitsNode<'s> {
         loop {
             let unit = UnitNode::parse(tokens)?;
 
-            let Some(delim) = tokens.next_if_match(SingleQuote) else {
+            if !tokens.matches(&[
+                &UNIT_DELIM,
+                &Ident
+            ]) {
                 let units = builder.complete(unit);
 
                 let node = Self {
@@ -768,6 +778,10 @@ impl<'s> Ast<'s> for UnitsNode<'s> {
                 };
 
                 return Ok(node);
+            }
+
+            let Some(delim) = tokens.next_if_match(UNIT_DELIM) else {
+                panic!()
             };
 
             builder.add_pair(unit, delim);
@@ -782,7 +796,11 @@ impl<'s> Ast<'s> for Number<'s> {
         let minus: Option<SourceRepr> = tokens.next_if_match(Minus);
 
         let base = if tokens.matches(&[&TokenInner::Number, &"'"]) {
-            Some(NumberBase::parse(tokens)?)
+            if is_base(peek!(tokens).repr(), BASE_10) {
+                Some(NumberBase::parse(tokens)?)
+            } else {
+                None
+            }
         } else {
             None
         };
