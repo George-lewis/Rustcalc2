@@ -145,13 +145,15 @@ impl FromStr for OperatorKind {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         use OperatorKind::*;
 
-        Ok(match s {
+        let op = match s {
             "+" | "plus" | "add" => Add,
             "-" | "sub" | "minus" => Sub,
             "*" | "times" | "mul" => Mul,
             "/" | "div" | "over" => Div,
             _ => return Err(()),
-        })
+        };
+
+        Ok(op)
     }
 }
 
@@ -777,7 +779,7 @@ static BASE_10: NonZeroU32 = unsafe { NonZeroU32::new_unchecked(10) };
 
 impl<'s> Ast<'s> for Number<'s> {
     fn parse(tokens: &mut Tokens<'s, TokenInner>) -> Result<Self, ParseError> {
-        let minus: Option<SourceRepr> = tokens.next_if_match("-");
+        let minus: Option<SourceRepr> = tokens.next_if_match(Minus);
 
         let base = if tokens.matches(&[&TokenInner::Number, &"'"]) {
             Some(NumberBase::parse(tokens)?)
@@ -786,27 +788,8 @@ impl<'s> Ast<'s> for Number<'s> {
         };
 
         let base_val = base.as_ref().map(|b| b.base).unwrap_or(BASE_10);
-        let Token { repr: body, .. } = split_number_base(tokens, base_val);
-        let body = NumberBody { repr: body };
-
-        // dbg!("post split", &tokens);
-
-        // let base_basic = base_val.get();
-        // let mut value: NumberValue = if body.repr.contains('.') {
-        //     Float::parse_radix(body.repr, base_basic as _)
-        //         .unwrap()
-        //         .complete(200)
-        //         .into()
-        // } else {
-        //     Integer::parse_radix(body.repr, base_basic as _)
-        //         .unwrap()
-        //         .complete()
-        //         .into()
-        // };
-
-        // if minus.is_some() {
-        //     value = value * Integer::from(-1).into();
-        // }
+        let Token { repr, .. } = split_number_base(tokens, base_val);
+        let body = NumberBody { repr };
 
         let science = if tokens.expect("\"") {
             Some(Scientific::parse(tokens)?)
@@ -815,89 +798,6 @@ impl<'s> Ast<'s> for Number<'s> {
         };
 
         tokens.consume_ws();
-
-        // let mut units = Units::default();
-        // let mut unit_tokens = Vec::new();
-
-        // loop {
-        //     // dbg!(peek!(tokens));
-        //     let Token {
-        //         repr: unit_loc,
-        //         repr: unit_repr,
-        //         ..
-        //     } =
-
-        //     // if let Some(after) = after.take() {
-        //     //     after
-        //     // } else {
-        //         {
-        //         if !tokens.expect(TokenInner::Ident) {
-        //             break;
-        //         }
-
-        //         next!(tokens)
-        //     };
-        //     // };
-
-        //     let (prefix, unit) = if unit_repr == "kg" {
-        //         (Prefix::None, Unit::Kilogram)
-        //     } else {
-        //         let (prefix, rest) = Prefix::starts_with(unit_repr);
-
-        //         if let Ok(unit) = Unit::from_str(rest) {
-        //             (prefix, unit)
-        //         } else {
-        //             (Prefix::None, Unit::from_str(unit_repr).unwrap())
-        //         }
-        //     };
-
-        //     let (pow_token, pow, _hat, _neg) = if tokens.expect("^") {
-        //         let hat = tokens.next();
-
-        //         let (neg, mult) = if tokens.expect("-") {
-        //             (tokens.next(), -1)
-        //         } else {
-        //             (None, 1)
-        //         };
-
-        //         let pow_token = next!(tokens);
-        //         let pow: i64 = pow_token.repr.parse().unwrap();
-
-        //         (Some(pow_token), pow * mult, hat, neg)
-        //     } else {
-        //         (None, 1, None, None)
-        //     };
-
-        //     let mag = prefix.magnitude();
-
-        //     let mult = match mag.cmp(&0) {
-        //         Ordering::Equal => Integer::one().into(),
-        //         Ordering::Greater => Integer::from(10).pow(mag as u32).into(),
-        //         Ordering::Less => Float::with_val(200, 10).pow(mag).into(),
-        //     };
-
-        //     value = value * mult;
-
-        //     unit_tokens.push(SourceLocation {
-        //         line: unit_loc.line,
-        //         col: unit_loc.col,
-        //         start: unit_loc.start,
-        //         end: if let Some(tok) = pow_token {
-        //             tok.repr.end
-        //         } else {
-        //             unit_loc.end
-        //         },
-        //     });
-
-        //     units.entry(unit).and_modify(|x| *x += pow).or_insert(pow);
-
-        //     if !tokens.expect("'") {
-        //         break;
-        //     }
-
-        //     // consume '
-        //     tokens.next();
-        // }
 
         let units = if tokens.expect(Ident) {
             UnitsNode::parse(tokens)?
