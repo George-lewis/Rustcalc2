@@ -148,18 +148,14 @@ where
     State: Copy + Default + Debug,
 {
     input: &'s str,
-    cursor: usize,
+
+    start: SourceLocation,
+    cursor: SourceLocation,
 
     ctxlen: usize,
-
-    line: usize,
-    col: usize,
-
+    
     transition: TransitionFn<State>,
-
-    start: usize,
     state: State,
-
     tokens: VecDeque<Token<'s, State>>,
 }
 
@@ -168,18 +164,21 @@ where
     State: Copy + Default + PartialEq + Debug,
 {
     pub fn new(input: &'s str, ctxlen: usize, fun: TransitionFn<State>) -> Self {
+        let loc = SourceLocation {
+            line: 1,
+            col: 1,
+            pos: 0,
+        };
+
         Self {
             input,
-            cursor: 0,
+            cursor: loc,
 
             ctxlen,
 
-            line: 1,
-            col: 0,
-
             transition: fun,
 
-            start: 0,
+            start: loc,
             state: State::default(),
 
             tokens: VecDeque::new(),
@@ -187,15 +186,9 @@ where
     }
 
     fn mint(&mut self) {
-        let loc = SourceLocation {
-            line: self.line,
-            col: self.col,
-            start: self.start,
-        };
-
         let repr = SourceRepr {
-            loc,
-            repr: &self.input[loc.start..self.cursor],
+            loc: self.start,
+            repr: &self.input[self.start.pos..self.cursor.pos],
         };
 
         let tok = Token {
@@ -207,11 +200,11 @@ where
     }
 
     pub fn step(&mut self) {
-        let c = &self.input[self.cursor..(self.cursor + self.ctxlen).min(self.input.len())];
+        let until = (self.cursor.pos + self.ctxlen).min(self.input.len());
+        let c = &self.input[self.cursor.pos..until];
 
-        let (advance, state) = (self.transition)(self.state, c).unwrap();
-
-        dbg!(state);
+        let fn_ = self.transition;
+        let (advance, state) = fn_(self.state, c).unwrap();
 
         if state != self.state {
             if self.cursor != self.start {
@@ -222,21 +215,22 @@ where
             self.start = self.cursor;
         }
 
-        self.cursor += advance;
+        self.cursor.pos += advance;
 
         if c.starts_with('\n') || c == "\r\n" {
-            self.line += 1;
-            self.col = 0;
+            self.cursor.line += 1;
+            self.cursor.col = 1;
         } else {
-            self.col += 1;
+            self.cursor.col += advance;
         }
     }
 
     pub fn run(mut self) -> Tokens<'s, State> {
-        while self.cursor < self.input.len() {
+        while self.cursor.pos < self.input.len() {
             self.step()
         }
 
+        // mint the last token
         self.mint();
 
         Tokens(self.tokens)

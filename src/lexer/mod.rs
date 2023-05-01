@@ -20,8 +20,8 @@ fn transition(tok: TokenInner, ctx: &str) -> Result<(usize, TokenInner), ()> {
 
     let c = ctx.chars().next().unwrap();
     let (adv, tok) = match (tok, c) {
-        (Whitespace | Newline | Sym(_), 'a'..='z' | 'A'..='Z' | '_') => (false, TokenInner::Ident),
-        (Whitespace | Newline | Sym(_), '0'..='9') => (false, Number),
+        (Whitespace | Newline | Sym(_), 'a'..='z' | 'A'..='Z' | '_') => (true, Ident),
+        (Whitespace | Newline | Sym(_), '0'..='9') => (true, Number),
         (Number, '0'..='9' | 'a'..='z' | 'A'..='Z' | '.') => (true, Number),
         (Ident, '0'..='9' | 'a'..='z' | 'A'..='Z' | '_' | '.') => (true, Ident),
         (_, '\n') => (true, Newline),

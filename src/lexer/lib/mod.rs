@@ -7,7 +7,7 @@ pub struct SourceLocation {
     pub line: usize,
     pub col: usize,
 
-    pub start: usize,
+    pub pos: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,7 +18,7 @@ pub struct SourceRepr<'s> {
 
 impl<'s> SourceRepr<'s> {
     pub fn start(&self) -> usize {
-        self.loc.start
+        self.loc.pos
     }
 
     pub fn end(&self) -> usize {

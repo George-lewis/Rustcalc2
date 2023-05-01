@@ -557,7 +557,7 @@ pub fn split_number_base<'s>(
             loc: SourceLocation {
                 line: loc.loc.line,
                 col: loc.loc.col,
-                start: loc.loc.start + pos,
+                pos: loc.loc.pos + pos,
             },
             repr: &repr.repr[pos..],
         },
