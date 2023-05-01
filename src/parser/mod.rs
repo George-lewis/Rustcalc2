@@ -1,18 +1,16 @@
 use core::panic;
 use std::{
     borrow::Borrow,
-    cmp::Ordering,
     fmt::{Debug, Display},
-    iter::{self, Chain, Map},
+    iter::{self},
     num::NonZeroU32,
     ops::{Add, Div, Mul, Sub},
-    slice::Iter,
     str::FromStr,
 };
 
 use crate::{lexer::{Matchable, SourceLocation, SourceRepr, Symbol, Token, TokenInner, Tokens}, model::Unit};
 
-use num_traits::{identities::One, PrimInt};
+use num_traits::{PrimInt};
 
 use itertools::Itertools;
 use rug::{
