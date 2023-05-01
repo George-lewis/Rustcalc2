@@ -11,7 +11,6 @@ use itertools::Itertools;
 
 use num_traits::One;
 use rug::{
-    float::Constant,
     ops::{CompleteRound, Pow},
     Complete, Float, Integer,
 };
@@ -22,7 +21,7 @@ use crate::{
     parser::OperatorKind,
 };
 
-use self::builtin::{BuiltinFunction, SIN, GCD};
+use self::builtin::{BuiltinFunction, GCD, SIN};
 
 use super::parser::{
     Assign, Binary, Expr, FnCall, FnDecl, Item, Number, NumberValue, Program, Scope, Statement,
