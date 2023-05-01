@@ -1,6 +1,6 @@
 mod lexer;
 
-pub use lexer::{Lexer, Token, Tokens, Matchable};
+pub use lexer::{Lexer, Matchable, Token, Tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SourceLocation {
@@ -13,7 +13,7 @@ pub struct SourceLocation {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SourceRepr<'s> {
     pub loc: SourceLocation,
-    pub repr: &'s str
+    pub repr: &'s str,
 }
 
 impl<'s> SourceRepr<'s> {

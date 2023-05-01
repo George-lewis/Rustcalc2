@@ -8,9 +8,12 @@ use std::{
     str::FromStr,
 };
 
-use crate::{lexer::{Matchable, SourceLocation, SourceRepr, Symbol, Token, TokenInner, Tokens}, model::Unit};
+use crate::{
+    lexer::{Matchable, SourceLocation, SourceRepr, Symbol, Token, TokenInner, Tokens},
+    model::Unit,
+};
 
-use num_traits::{PrimInt};
+use num_traits::PrimInt;
 
 use itertools::Itertools;
 use rug::{
@@ -1395,7 +1398,7 @@ impl From<NumberValue> for ValueWithUnits {
     fn from(value: NumberValue) -> Self {
         Self {
             value,
-            units: Units::default()
+            units: Units::default(),
         }
     }
 }

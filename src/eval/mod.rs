@@ -310,11 +310,7 @@ impl<'s> Callable<'s> {
                     panic!()
                 }
 
-                let iter = fun
-                    .params()
-                    .iter()
-                    .map(|p| p.name())
-                    .zip(args);
+                let iter = fun.params().iter().map(|p| p.name()).zip(args);
 
                 for (name, value) in iter {
                     ctx.set_var(name.to_string(), value.clone());

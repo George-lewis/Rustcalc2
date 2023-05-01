@@ -1,12 +1,7 @@
-
-
-mod model;
-mod lexer;
-mod parser;
 mod eval;
-
-
-
+mod lexer;
+mod model;
+mod parser;
 
 fn main() {
     let filename = std::env::args().nth(1).unwrap();

@@ -1,4 +1,4 @@
-use super::{symbol::Symbol};
+use super::symbol::Symbol;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TokenInner {
