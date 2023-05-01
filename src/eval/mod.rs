@@ -21,7 +21,7 @@ use crate::{
     parser::OperatorKind,
 };
 
-use self::builtin::{BuiltinFunction, GCD, SIN};
+use self::builtin::{BuiltinFunction, COS, GCD, SIN, TAN};
 
 use super::parser::{
     Assign, Binary, Expr, FnCall, FnDecl, Item, Number, NumberValue, Program, Scope, Statement,
@@ -555,6 +555,8 @@ pub fn eval(prog: &Program) -> Option<ValueWithUnits> {
     }
 
     ctx.fns.insert("sin".to_string(), Callable::Builtin(&SIN));
+    ctx.fns.insert("cos".to_string(), Callable::Builtin(&COS));
+    ctx.fns.insert("tan".to_string(), Callable::Builtin(&TAN));
     ctx.fns.insert("gcd".to_string(), Callable::Builtin(&GCD));
 
     let mut val = None;
