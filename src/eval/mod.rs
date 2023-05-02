@@ -3,13 +3,13 @@ mod builtin;
 use std::{
     collections::HashMap,
     fmt::{Debug, Display},
-    ops::{Add, Deref, DerefMut, Div, Mul, Sub},
+    ops::{Add, Deref, DerefMut, Div, Mul, Sub, AddAssign},
     str::FromStr,
 };
 
 use itertools::Itertools;
 
-use num_traits::One;
+use num_traits::{One, Zero};
 use rug::{
     ops::{CompleteRound, Pow},
     Complete, Float, Integer,
@@ -21,7 +21,7 @@ use crate::{
     parser::OperatorKind,
 };
 
-use self::builtin::{BuiltinFunction, COS, GCD, SIN, TAN};
+use self::builtin::{BuiltinFunction, COS, GCD, SIN, TAN, PRINT, READINT};
 
 use super::parser::{
     Assign, Binary, Expr, FnCall, FnDecl, Item, Number, NumberValue, Program, Scope, Statement,
@@ -225,7 +225,7 @@ impl<'s> Callable<'s> {
 
                 fun.scope.eval(ctx)
             }
-            Callable::Builtin(builtin) => builtin.call(args),
+            Callable::Builtin(builtin) => builtin.call(args, ctx),
         }
     }
 }
@@ -353,6 +353,65 @@ impl<'s> Eval for FnCall<'s> {
     }
 }
 
+pub fn parse_integer_radix(repr: &str, radix: i32) -> Integer {
+    match radix {
+        2..=36 => Integer::parse_radix(repr, radix).unwrap().complete(),
+        1 | 37.. => {
+            let mut value = Integer::zero();
+            let mut base = Integer::one();
+
+            for c in repr.chars().rev() {
+                let val = match c {
+                    '_' => continue,
+                    '0' => 0,
+                    '1' => 1,
+                    '2' => 2,
+                    '3' => 3,
+                    '4' => 4,
+                    '5' => 5,
+                    '6' => 6,
+                    '7' => 7,
+                    '8' => 8,
+                    '9' => 9,
+                    'a' | 'A' => 10,
+                    'b' | 'B' => 11,
+                    'c' | 'C' => 12,
+                    'd' | 'D' => 13,
+                    'e' | 'E' => 14,
+                    'f' | 'F' => 15,
+                    'g' | 'G' => 16,
+                    'h' | 'H' => 17,
+                    'i' | 'I' => 18,
+                    'j' | 'J' => 19,
+                    'k' | 'K' => 20,
+                    'l' | 'L' => 21,
+                    'm' | 'M' => 22,
+                    'n' | 'N' => 23,
+                    'o' | 'O' => 24,
+                    'p' | 'P' => 25,
+                    'q' | 'Q' => 26,
+                    'r' | 'R' => 27,
+                    's' | 'S' => 28,
+                    't' | 'T' => 29,
+                    'u' | 'U' => 30,
+                    'v' | 'V' => 31,
+                    'w' | 'W' => 32,
+                    'x' | 'X' => 33,
+                    'y' | 'Y' => 34,
+                    'z' | 'Z' => 35,
+                    _ => panic!()
+                };
+
+                value += base.clone() * val;
+                base *= radix;
+            }
+
+            value
+        },
+        _ => panic!()
+    }
+}
+
 impl<'s> Eval for Number<'s> {
     type Result = ValueWithUnits;
 
@@ -368,7 +427,7 @@ impl<'s> Eval for Number<'s> {
         let mut value: NumberValue = if repr.contains('.') {
             Float::parse_radix(repr, base).unwrap().complete(200).into()
         } else {
-            Integer::parse_radix(repr, base).unwrap().complete().into()
+            parse_integer_radix(repr, base).into()
         };
 
         if self.minus.is_some() {
@@ -553,6 +612,8 @@ pub fn eval(prog: &Program) -> Option<ValueWithUnits> {
     ctx.fns.insert("cos".to_string(), Callable::Builtin(&COS));
     ctx.fns.insert("tan".to_string(), Callable::Builtin(&TAN));
     ctx.fns.insert("gcd".to_string(), Callable::Builtin(&GCD));
+    ctx.fns.insert("print".to_string(), Callable::Builtin(&PRINT));
+    ctx.fns.insert("readint".to_string(), Callable::Builtin(&READINT));
 
     let mut val = None;
 

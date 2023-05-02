@@ -507,7 +507,7 @@ impl<'s> Ast<'s> for Assign<'s> {
 }
 
 static DIGITS: &[char] = &[
-    '.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+    '_', '.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
     'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
 ];
 
@@ -516,10 +516,11 @@ pub fn digits_for_base(base: NonZeroU32) -> &'static [char] {
 
     if base == 1 {
         // for base-1 it's typical to use '1' as the character
-        &['1', '.']
+        &['1', '.', '_']
     } else {
         // offset for .
-        &DIGITS[..base + 1]
+        let bound = (base + 2).min(DIGITS.len());
+        &DIGITS[..bound]
     }
 }
 
@@ -536,7 +537,7 @@ pub fn split_number_base<'s>(
 
     let digits = digits_for_base(base);
 
-    let Some(Token { repr: SourceRepr { loc, repr }, kind: Number | Ident }) = tokens.peek().copied() else {
+    let Some(Token { repr: SourceRepr { loc, repr }, kind: Number }) = tokens.peek().copied() else {
         panic!()
     };
 
@@ -602,7 +603,7 @@ impl<'s> Ast<'s> for Scientific<'s> {
         let num = if tokens.expect(Number) {
             split_number_base(tokens, NonZeroU32::new(10).unwrap()).repr
         } else {
-            panic!()
+            panic!("expected numeric token for scientific notation")
         };
 
         // let magnitude = {

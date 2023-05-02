@@ -6,4 +6,7 @@ fn distance(speed, time) {
     speed mul time
 }
 
-distance(per_hour(5km), 3h)
+x = distance(per_hour(5km), 3h)
+
+print(x)
+print(distance(127m*s^-1, 20s))

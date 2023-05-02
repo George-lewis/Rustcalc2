@@ -1,0 +1,7 @@
+// when this is run
+// you will be prompted for
+// input on the command line
+// it will accept any statement
+speed = readint() * 1km*h^-1
+
+speed

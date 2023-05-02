@@ -9,6 +9,7 @@ pub use lib::{Matchable, SourceLocation, SourceRepr, Token, Tokens};
 
 fn transition(tok: TokenInner, ctx: &str) -> Result<(usize, TokenInner), ()> {
     use TokenInner::*;
+    use Symbol::*;
 
     if ctx == "//" {
         return Ok((2, Comment));
@@ -20,10 +21,12 @@ fn transition(tok: TokenInner, ctx: &str) -> Result<(usize, TokenInner), ()> {
 
     let c = ctx.chars().next().unwrap();
     let (adv, tok) = match (tok, c) {
+        (Sym(SingleQuote), '0'..='9' | 'a'..='z' | 'A'..='Z') => (true, Number),
+        (Sym(DoubleQuote), '0'..='9') => (true, Number),
         (Whitespace | Newline | Sym(_), 'a'..='z' | 'A'..='Z' | '_') => (true, Ident),
         (Whitespace | Newline | Sym(_), '0'..='9') => (true, Number),
-        (Number, '0'..='9' | 'a'..='z' | 'A'..='Z' | '.') => (true, Number),
-        (Ident, '0'..='9' | 'a'..='z' | 'A'..='Z' | '_' | '.') => (true, Ident),
+        (Number, '0'..='9' | 'a'..='z' | 'A'..='Z' | '_' | '.') => (true, Number),
+        (Ident, '0'..='9' | 'a'..='z' | 'A'..='Z' | '_') => (true, Ident),
         (_, '\n') => (true, Newline),
         (Comment, _) => (true, Comment),
         (_, ' ') => (true, Whitespace),
