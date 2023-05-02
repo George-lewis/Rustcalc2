@@ -8,8 +8,8 @@ use lib::Lexer;
 pub use lib::{Matchable, SourceLocation, SourceRepr, Token, Tokens};
 
 fn transition(tok: TokenInner, ctx: &str) -> Result<(usize, TokenInner), ()> {
-    use TokenInner::*;
     use Symbol::*;
+    use TokenInner::*;
 
     if ctx == "//" {
         return Ok((2, Comment));

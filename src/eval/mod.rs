@@ -3,7 +3,7 @@ mod builtin;
 use std::{
     collections::HashMap,
     fmt::{Debug, Display},
-    ops::{Add, Deref, DerefMut, Div, Mul, Sub, AddAssign},
+    ops::{Add, Deref, DerefMut, Div, Mul, Sub},
     str::FromStr,
 };
 
@@ -21,7 +21,7 @@ use crate::{
     parser::OperatorKind,
 };
 
-use self::builtin::{BuiltinFunction, COS, GCD, SIN, TAN, PRINT, READINT};
+use self::builtin::{BuiltinFunction, COS, GCD, PRINT, READINT, SIN, TAN};
 
 use super::parser::{
     Assign, Binary, Expr, FnCall, FnDecl, Item, Number, NumberValue, Program, Scope, Statement,
@@ -399,7 +399,7 @@ pub fn parse_integer_radix(repr: &str, radix: i32) -> Integer {
                     'x' | 'X' => 33,
                     'y' | 'Y' => 34,
                     'z' | 'Z' => 35,
-                    _ => panic!()
+                    _ => panic!(),
                 };
 
                 value += base.clone() * val;
@@ -407,8 +407,8 @@ pub fn parse_integer_radix(repr: &str, radix: i32) -> Integer {
             }
 
             value
-        },
-        _ => panic!()
+        }
+        _ => panic!(),
     }
 }
 
@@ -612,8 +612,10 @@ pub fn eval(prog: &Program) -> Option<ValueWithUnits> {
     ctx.fns.insert("cos".to_string(), Callable::Builtin(&COS));
     ctx.fns.insert("tan".to_string(), Callable::Builtin(&TAN));
     ctx.fns.insert("gcd".to_string(), Callable::Builtin(&GCD));
-    ctx.fns.insert("print".to_string(), Callable::Builtin(&PRINT));
-    ctx.fns.insert("readint".to_string(), Callable::Builtin(&READINT));
+    ctx.fns
+        .insert("print".to_string(), Callable::Builtin(&PRINT));
+    ctx.fns
+        .insert("readint".to_string(), Callable::Builtin(&READINT));
 
     let mut val = None;
 

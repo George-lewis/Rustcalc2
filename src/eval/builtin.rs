@@ -1,13 +1,14 @@
 use rug::{float::Constant, Float, Integer};
 
 use crate::{
+    lexer::lex,
     model::Unit,
-    parser::{NumberValue, ValueWithUnits, self, Ast}, lexer::lex,
+    parser::{self, Ast, NumberValue, ValueWithUnits},
 };
 
 use std::fmt::Debug;
 
-use super::{Eval, Context};
+use super::{Context, Eval};
 
 type FuncType = fn(&[ValueWithUnits], &mut Context) -> Option<ValueWithUnits>;
 
@@ -159,7 +160,7 @@ pub static READINT: BuiltinFunction = BuiltinFunction {
                 // or possibly figure out some other representation,
                 // maybe without a SourceRepr
                 todo!()
-            },
+            }
             parser::Item::Statement(s) => s.eval(ctx),
         };
 
